@@ -1,0 +1,366 @@
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* VS Code Dark Modern. One accent, everything else grayscale. */
+:root,
+:root[data-theme='dark'] {
+  --bg-base: #1f1f1f;
+  --bg-panel: #181818;
+  --bg-card: #202020;
+  --bg-hover: #2a2d2e;
+  --bg-active: #37373d;
+  --border: #2b2b2b;
+  --accent: #0078d4;
+  --accent-hover: #026ec1;
+  --text-primary: #cccccc;
+  --text-bright: #ffffff;
+  --text-muted: #8c8c8c;
+  --success: #2ea043;
+  --error: #f85149;
+  --warning: #d29922;
+  --scroll-thumb: #4f4f4f;
+  --checker-a: #2a2a2a;
+  --checker-b: #232323;
+
+  --font-ui: -apple-system, 'Segoe UI', Ubuntu, Cantarell, 'Noto Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Ubuntu Mono', monospace;
+}
+
+/* VS Code Light Modern. */
+:root[data-theme='light'] {
+  --bg-base: #ffffff;
+  --bg-panel: #f8f8f8;
+  --bg-card: #f3f3f3;
+  --bg-hover: #e8e8e8;
+  --bg-active: #e4e6f1;
+  --border: #e5e5e5;
+  --accent: #005fb8;
+  --accent-hover: #0058a8;
+  --text-primary: #3b3b3b;
+  --text-bright: #000000;
+  --text-muted: #767676;
+  --success: #1a7f37;
+  --error: #cf222e;
+  --warning: #9a6700;
+  --scroll-thumb: #c1c1c1;
+  --checker-a: #ffffff;
+  --checker-b: #f0f0f0;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    /* Flat. Never a gradient, never a glow. */
+    background-image: none;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body {
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text-primary);
+    background: var(--bg-base);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* Focus is the accent, and only where it belongs. */
+  :focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+  }
+
+  /* VS Code's scrollbars: no track, thin thumb, no rounding. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@layer components {
+  .mono {
+    font-family: var(--font-mono);
+    font-feature-settings: 'tnum' 1;
+  }
+
+  /* Inputs: flat, 1px border, accent on focus. */
+  .field {
+    height: 26px;
+    padding: 0 8px;
+    background: var(--bg-base);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    color: var(--text-primary);
+    width: 100%;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .field:disabled {
+    opacity: 0.5;
+  }
+  .field-err {
+    border-color: var(--error);
+  }
+
+  select.field {
+    appearance: none;
+    padding-right: 22px;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%238c8c8c' d='M0 0l5 6 5-6z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 7px center;
+  }
+
+  .btn {
+    height: 26px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: var(--bg-card);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .btn:disabled {
+    opacity: 0.4;
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: var(--error);
+    border-color: var(--error);
+    color: #fff;
+  }
+  .btn-icon {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+  }
+  .btn-icon:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  /* Flat bordered uppercase format badge. */
+  .badge {
+    display: inline-block;
+    padding: 0 4px;
+    height: 15px;
+    line-height: 14px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+  }
+
+  /* 2px accent left-border, exactly like the activity bar indicator. */
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 10px 0 12px;
+    border-left: 2px solid transparent;
+    color: var(--text-primary);
+    width: 100%;
+  }
+  .nav-item:hover {
+    background: var(--bg-hover);
+  }
+  .nav-item[data-active='true'] {
+    background: var(--bg-active);
+    border-left-color: var(--accent);
+    color: var(--text-bright);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 8px;
+    gap: 8px;
+  }
+  .row:hover {
+    background: var(--bg-hover);
+  }
+  .row[data-selected='true'] {
+    background: var(--bg-active);
+  }
+
+  .divider-v {
+    width: 1px;
+    cursor: col-resize;
+    background: var(--border);
+  }
+  .divider-v:hover,
+  .divider-v[data-dragging='true'] {
+    background: var(--accent);
+  }
+  .divider-h {
+    height: 1px;
+    cursor: row-resize;
+    background: var(--border);
+  }
+  .divider-h:hover,
+  .divider-h[data-dragging='true'] {
+    background: var(--accent);
+  }
+
+  /* Thin flat 2px task progress, VS Code style. No rings, no gradients. */
+  .bar {
+    height: 2px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 120ms linear;
+  }
+
+  .checker {
+    background-image: linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+    background-size: 16px 16px;
+    background-position:
+      0 0,
+      0 8px,
+      8px -8px,
+      -8px 0;
+    background-color: var(--checker-b);
+  }
+
+  .drag {
+    -webkit-app-region: drag;
+  }
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  /* Tabs: underline, not pills. */
+  .tab {
+    height: 28px;
+    padding: 0 12px;
+    border-bottom: 1px solid transparent;
+    color: var(--text-muted);
+  }
+  .tab:hover {
+    color: var(--text-primary);
+  }
+  .tab[data-active='true'] {
+    color: var(--text-bright);
+    border-bottom-color: var(--accent);
+  }
+  .tab:disabled {
+    opacity: 0.45;
+  }
+
+  /* Range input, flat, accent fill. */
+  input[type='range'] {
+    appearance: none;
+    height: 18px;
+    background: transparent;
+    width: 100%;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 2px;
+    background: var(--border);
+  }
+  input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: 10px;
+    height: 10px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  input[type='range']:disabled::-webkit-slider-thumb {
+    background: var(--text-muted);
+  }
+
+  input[type='checkbox'] {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--text-muted);
+    border-radius: 2px;
+    background: var(--bg-base);
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+  }
+  input[type='checkbox']:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  input[type='checkbox']:checked::after {
+    content: '';
+    width: 3px;
+    height: 7px;
+    border: solid #fff;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+}

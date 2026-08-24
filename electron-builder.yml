@@ -1,0 +1,51 @@
+appId: com.morphix.app
+productName: Morphix
+directories:
+  buildResources: build
+  output: release
+
+files:
+  - out/**
+  - resources/**
+  - package.json
+  - '!**/*.map'
+
+# ffmpeg/ffprobe must be real files on disk, not inside the asar, or spawn() cannot exec them.
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+  - node_modules/ffprobe-static/**
+  - node_modules/@napi-rs/canvas/**
+  - node_modules/pdfjs-dist/**
+
+win:
+  target: nsis
+  icon: build/icon.png
+  artifactName: ${productName}-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false            # per-user install, no admin
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Morphix
+
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: build/icon.png
+  category: Utility
+  maintainer: Morphix
+  artifactName: ${productName}-${version}.${ext}
+
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+
+# Fully offline: never publish, never check for updates.
+publish: null
