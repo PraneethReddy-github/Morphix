@@ -37,20 +37,8 @@ export function VideoToolsView(): JSX.Element {
             <FileList />
           </div>
 
-          <div className="flex-1 min-h-0 flex">
-            <div className="flex-1 min-w-0 min-h-0">
-              {tool === 'video.trim' ? (
-                <VideoView
-                  path={file.path}
-                  trim={{ start: o.start ?? 0, end: o.end ?? (file.meta.duration ?? 0), duration: file.meta.duration ?? 0 }}
-                  onTrim={(t) => setOptions(file.id, t)}
-                />
-              ) : (
-                <VideoView path={file.path} />
-              )}
-            </div>
-
-            <aside className="w-[280px] shrink-0 border-l border-line overflow-y-auto p-3">
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="shrink-0 p-3 border-b border-line overflow-y-auto max-h-[400px]">
               <Options file={file} />
 
               {/* Full encodes are slow — judge the real quality on a 10s sample first. */}
@@ -70,7 +58,19 @@ export function VideoToolsView(): JSX.Element {
                   committing to the full encode.
                 </p>
               </div>
-            </aside>
+            </div>
+
+            <div className="flex-1 min-h-0 relative">
+              {tool === 'video.trim' ? (
+                <VideoView
+                  path={file.path}
+                  trim={{ start: o.start ?? 0, end: o.end ?? (file.meta.duration ?? 0), duration: file.meta.duration ?? 0 }}
+                  onTrim={(t) => setOptions(file.id, t)}
+                />
+              ) : (
+                <VideoView path={file.path} />
+              )}
+            </div>
           </div>
 
           <ActionBar label="Render" />

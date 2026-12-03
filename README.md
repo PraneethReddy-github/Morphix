@@ -1,6 +1,19 @@
 # Morphix
 
-**Morphix** is an offline, cross-platform desktop application for file conversion and manipulation. It handles documents, images, videos, audio files, and PDFs in a single native interface built with Electron, React, TypeScript, and Tailwind CSS.
+**Morphix** is a desktop toolkit for converting and editing PDFs, images, documents, video, and audio. File processing runs locally.
+
+## Download
+
+Get the Windows installer (`.exe`), Linux AppImage, or Debian package (`.deb`) from [GitHub Releases](https://github.com/PraneethReddy-github/Morphix/releases/latest). On Linux, make the AppImage executable before opening it, or install the `.deb` with your package manager.
+
+## What's new in v1.2.0
+
+- **PDF Edit / Sign** adds text, images, and drawn signatures. Click existing text to place a replacement. Whiteout and Blur are available for visual edits. Redact draws solid masks and rebuilds the PDF from page images with metadata stripped.
+- **PDF page tools** offer faster thumbnails, drag-to-reorder, and per-page rotation. PDF-to-TXT extracts selectable text directly. PDF editing can open files that require an owner password only when QPDF or Ghostscript is available.
+- **Image tools** add 90°, 180°, and 270° rotation, horizontal and vertical flipping, and PNG compression with a quality slider.
+- **Document conversion** adds Markdown inputs and improves HTML-to-Office and CSV conversion.
+- **Desktop workflow** adds grouped tool navigation, a refreshed settings screen, window position and size restore, and support for opening files in the running app.
+- **Preview reliability** improves job replacement, cancellation, and temporary-file cleanup. Video conversion maps the quality slider to the encoder's quality scale.
 
 ---
 
@@ -11,13 +24,14 @@ Unlike standard file converters that write output files directly to your disk, M
 1. **Input**: Drop any file to view its original preview and technical metadata.
 2. **Configure**: Select target formats, resolutions, trim markers, compression levels, or page ranges.
 3. **Preview**: Morphix processes the file in memory or in an isolated temporary workspace. Inspect the **Before/After** comparison (image split slider, video preview, audio waveform, or PDF page grid) with real output sizes before committing.
-4. **Save**: Click **Save** to move the processed file to your destination folder, or click **Discard** to purge the temp file. Zero accidental file overwrites or leftover garbage on disk.
+4. **Save**: Click **Save** to move the result to your destination folder, or click **Discard** to remove the preview. Set your file collision preference in Settings.
 
 ---
 
 ## ✨ Features & Tools
 
 ### 📑 PDF Tools
+* **Edit & Sign**: Add text, images, and drawn signatures. Replace visible text with a whiteout overlay and new text. Use **Redact** for sensitive content. Redacted exports have image-based pages, so original text selection, links, and forms are lost.
 * **Merge PDFs**: Combine multiple PDFs into a single document with drag-and-drop page reordering.
 * **Split PDF**: Extract page ranges (`report_p1-3.pdf`) or export every page individually (`report_p01.pdf`).
 * **Remove & Extract Pages**: Interactively select and remove unwanted pages or extract specific pages.
@@ -29,8 +43,9 @@ Unlike standard file converters that write output files directly to your disk, M
 * **PDF ↔ Images**: Export PDF pages into organized image folders, or combine image collections into a single PDF.
 
 ### 🖼️ Image Tools
+* **Rotate & Flip**: Rotate 90°/180°/270° and mirror horizontally or vertically, with live preview.
 * **Resize & Crop**: Scale images by exact pixels or percentages with aspect ratio locking, or crop visually using handles.
-* **Lossy & Lossless Compression**: Adjust quality sliders with live diff previews showing exact output file sizes.
+* **Compression**: Adjust quality for PNG, JPG, WebP, or AVIF and compare output size before saving.
 * **Format Conversion**: Convert between `PNG`, `JPG`, `WebP`, `AVIF`, `TIFF`, `BMP`, `GIF`, and `ICO`.
 * **ICO Generator**: Build multi-resolution `.ico` icon files containing 16x16 up to 256x256 frame sizes.
 
@@ -50,21 +65,22 @@ Unlike standard file converters that write output files directly to your disk, M
 * **Loudness Normalization**: Normalize volume levels to international EBU R128 standards via FFmpeg `loudnorm`.
 
 ### 🔄 Universal File Converter
-* Convert across 40+ supported file formats (Office Documents `DOCX`, `PPTX`, `XLSX`, Spreadsheets, Images, Media, Text).
+* Convert among supported Office documents, presentations, spreadsheets, image formats, media formats, and text formats such as Markdown and HTML.
+* Extract text from PDFs with a selectable text layer. Scanned pages require OCR.
 * Batch conversion mode to apply uniform format and quality settings across multiple files.
 
 ---
 
 ## ⚙️ How It Works Under the Hood
 
-Morphix runs completely locally with **zero telemetry** or external network requests.
+Morphix processes files locally. Installed builds contact GitHub to check for application updates.
 
 ```
 ┌─────────────────────────────────────────────────────────┐
 │                      Morphix UI                         │
 │         React 18 + TypeScript + Tailwind CSS            │
 └────────────────────────────┬────────────────────────────┘
-                             │  Sandboxed IPC Bridge
+                             │  Typed IPC Bridge
 ┌────────────────────────────▼────────────────────────────┐
 │                    Electron Main Process                │
 │                                                         │
@@ -86,7 +102,7 @@ Morphix runs completely locally with **zero telemetry** or external network requ
 ## 🚀 How to Run & Build
 
 ### Prerequisites
-* **Node.js** v18+ and **npm** v9+
+* **Node.js** 22 and npm
 * **LibreOffice** *(optional, needed for office document conversions like DOCX ➔ PDF)*
 
 ### 1. Installation
@@ -94,7 +110,7 @@ Clone the repository and install dependencies:
 ```bash
 git clone https://github.com/PraneethReddy-github/Morphix.git
 cd Morphix
-npm install
+npm ci
 ```
 
 ### 2. Run Locally (Development)
@@ -113,10 +129,10 @@ npm run build
 Build platform-specific standalone executables:
 ```bash
 # Package for Linux (.AppImage and .deb)
-npm run build:linux
+npm run build:linux -- --publish never
 
 # Package for Windows (.exe installer via NSIS)
-npm run build:win
+npm run build:win -- --publish never
 ```
 Outputs are generated in the `release/` directory.
 
@@ -124,7 +140,7 @@ Outputs are generated in the `release/` directory.
 
 Set the version in `package.json` and `package-lock.json` with
 `npm version <version> --no-git-tag-version`. Commit and push, then push the
-matching tag (for example, `v1.0.0`). The **Release** workflow builds the
+matching tag (for example, `v1.2.0`). The **Release** workflow builds the
 Windows installer, Linux AppImage, and Debian package and publishes them to
 [GitHub Releases](https://github.com/PraneethReddy-github/Morphix/releases).
 Run the workflow manually to build test installers as Actions artifacts.
@@ -151,4 +167,4 @@ authentication. File conversions run locally.
 ---
 
 ## 📄 License
-Distributed under the [MIT License](LICENSE).
+MIT.

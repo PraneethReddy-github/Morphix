@@ -39,7 +39,7 @@ export function ConvertView(): JSX.Element {
             <Check
               checked={batch}
               onChange={setBatch}
-              label="Batch — apply one format and settings to every compatible file"
+              label="Batch — same format for all compatible files"
             />
           </div>
 

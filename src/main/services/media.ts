@@ -160,7 +160,8 @@ const LOSSLESS = new Set(['pcm_s16le', 'flac'])
 
 function crfOf(o: Options): number {
   if (typeof o.crf === 'number') return o.crf
-  if (typeof o.quality === 'number') return o.quality
+  // Convert's quality is a 0–100 slider (higher = better); CRF runs the other way (0 best, 51 worst).
+  if (typeof o.quality === 'number') return Math.round(51 - (Math.min(100, Math.max(0, o.quality)) / 100) * 33)
   const label = String(o.quality ?? '').toLowerCase()
   return CRF_PRESETS.find((p) => p.label.toLowerCase() === label)?.crf ?? 23
 }
@@ -320,7 +321,7 @@ async function encode(job: Job, ctx: RunCtx, io: MediaIO, meta: FileMeta, s: Spe
   const outDur = sample ? SAMPLE_SEC : fullDur
 
   const filename = io.outName(s.ext, s.tool)
-  const out = jobPath(ctx.jobId, sample ? `sample_${filename}` : filename)
+  const out = jobPath(ctx.runId, sample ? `sample_${filename}` : filename)
 
   // -t (duration) everywhere rather than -to: unambiguous whether -ss sits before or after -i.
   const seek: string[] = []
@@ -377,9 +378,9 @@ async function gif(job: Job, ctx: RunCtx, io: MediaIO, meta: FileMeta): Promise<
   if (sample || rEnd < srcDur - 0.05) seek.push('-t', outDur.toFixed(3))
 
   const chain = `fps=${fps},scale=${width}:-1:flags=lanczos`
-  const palette = jobPath(ctx.jobId, 'palette.png')
+  const palette = jobPath(ctx.runId, 'palette.png')
   const filename = io.outName('gif', 'gif')
-  const out = jobPath(ctx.jobId, sample ? `sample_${filename}` : filename)
+  const out = jobPath(ctx.runId, sample ? `sample_${filename}` : filename)
   const half = (base: number) => (p: number) => ctx.onProgress(clamp01(base + p / 2))
 
   await runFfmpeg([...BASE, ...seek, '-i', first.path, '-vf', `${chain},palettegen`, palette], {
@@ -432,7 +433,7 @@ async function merge(job: Job, ctx: RunCtx, io: MediaIO): Promise<JobResult> {
   const total = metas.reduce((s, m) => s + (m.duration ?? 0), 0)
 
   const filename = io.outName(target, 'merged')
-  const out = jobPath(ctx.jobId, filename)
+  const out = jobPath(ctx.runId, filename)
   const graph = `${inputs.map((_, i) => `[${i}:a]`).join('')}concat=n=${inputs.length}:v=0:a=1[out]`
 
   await runFfmpeg(
@@ -486,7 +487,7 @@ async function normalize(job: Job, ctx: RunCtx, io: MediaIO, meta: FileMeta): Pr
   // Pass 2: apply the measured values. loudnorm outputs 192 kHz — resample or lossy encoders reject it.
   const rate = meta.sampleRate && meta.sampleRate > 0 ? meta.sampleRate : 48000
   const filename = io.outName(ext, 'normalized')
-  const out = jobPath(ctx.jobId, filename)
+  const out = jobPath(ctx.runId, filename)
   const af =
     `loudnorm=${LOUD}:measured_I=${s.input_i}:measured_TP=${s.input_tp}:measured_LRA=${s.input_lra}` +
     `:measured_thresh=${s.input_thresh}:offset=${s.target_offset}:linear=true:print_format=summary`

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, File as FileIcon, Pause, Play } from 'lucide
 import type { FileRef, RenderedPage } from '@shared/types'
 import { formatBytes, formatDuration } from '@shared/naming'
 import { api } from '../api'
+import { useThumbs } from './useThumbs'
 import { Button, cx } from '../components/ui'
 
 export const src = (p: string): string => api.previewUrl(p)
@@ -276,10 +277,12 @@ export function DocView({ path }: { path: string }): JSX.Element {
   if (err) return <div className="p-4 text-sm text-err">{err}</div>
   if (html === null) return <div className="p-4 text-sm text-muted">Reading document…</div>
 
+  // The sandboxed iframe can't see our CSS variables, so resolve the current theme's values here.
+  const v = (n: string): string => getComputedStyle(document.documentElement).getPropertyValue(n).trim()
   const doc = `<!doctype html><meta charset="utf-8"><style>
-    body{font:13px/1.6 -apple-system,'Segoe UI',Ubuntu,sans-serif;color:#ccc;background:#1f1f1f;padding:16px;margin:0}
-    img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #2b2b2b;padding:4px 8px}
-    h1,h2,h3{color:#fff;font-weight:600}a{color:#4daafc}
+    body{font:13px/1.6 -apple-system,'Segoe UI',Ubuntu,sans-serif;color:${v('--text-primary')};background:${v('--bg-base')};padding:16px;margin:0}
+    img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid ${v('--border')};padding:4px 8px}
+    h1,h2,h3{color:${v('--text-bright')};font-weight:600}a{color:${v('--accent')}}
   </style>${html}`
 
   return <iframe sandbox="" srcDoc={doc} className="w-full h-full border-0 bg-base" title="Document preview" />
@@ -289,7 +292,11 @@ export function TextView({ path }: { path: string }): JSX.Element {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
-    api.files.readText(path).then((t) => alive && setText(t))
+    setText(null)
+    api.files
+      .readText(path)
+      .then((t) => alive && setText(t))
+      .catch((e) => alive && setText(`Could not read file: ${e.message}`))
     return () => {
       alive = false
     }
@@ -318,30 +325,13 @@ export function UnknownView({ file }: { file: FileRef }): JSX.Element {
 /** First page + page navigator + thumbnail strip. */
 export function PdfView({ path, password }: { path: string; password?: string }): JSX.Element {
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
   const [main, setMain] = useState<RenderedPage | null>(null)
-  const [thumbs, setThumbs] = useState<RenderedPage[]>([])
   const [err, setErr] = useState<string | null>(null)
+  const { pages: thumbs, total, error: thumbErr } = useThumbs(path, 80, password)
 
   useEffect(() => {
     setPage(1)
   }, [path])
-
-  useEffect(() => {
-    let alive = true
-    setErr(null)
-    api.pdf
-      .thumbs(path, { width: 80, password })
-      .then((t) => {
-        if (!alive) return
-        setThumbs(t)
-        setTotal(t.length)
-      })
-      .catch((e) => alive && setErr(e.message))
-    return () => {
-      alive = false
-    }
-  }, [path, password])
 
   useEffect(() => {
     let alive = true
@@ -354,7 +344,22 @@ export function PdfView({ path, password }: { path: string; password?: string })
     }
   }, [path, page, password])
 
-  if (err) return <div className="p-4 text-sm text-err">{err}</div>
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
+        e.preventDefault()
+        setPage((p) => (total > 0 ? Math.min(p + 1, total) : p))
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault()
+        setPage((p) => Math.max(p - 1, 1))
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [total])
+
+  if (err || thumbErr) return <div className="p-4 text-sm text-err">{err ?? thumbErr}</div>
 
   return (
     <div className="flex flex-col h-full">
@@ -375,9 +380,9 @@ export function PdfView({ path, password }: { path: string; password?: string })
         </Button>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-auto grid place-content-center p-3 bg-panel">
+      <div className="flex-1 min-h-0 overflow-auto flex items-center justify-center p-6 bg-panel">
         {main ? (
-          <img src={main.dataUrl} alt={`Page ${page}`} className="max-w-full bg-white border border-line" />
+          <img src={main.dataUrl} alt={`Page ${page}`} className="max-w-full max-h-full object-contain bg-white shadow-md border border-line" />
         ) : (
           <span className="text-sm text-muted">Rendering…</span>
         )}

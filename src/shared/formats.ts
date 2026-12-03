@@ -72,6 +72,7 @@ export const CONVERT_TARGETS: Record<string, string[]> = {
   svg: ['png', 'jpg', 'webp', 'avif', 'tiff', 'bmp', 'ico'],
 
   txt: ['pdf', 'html', 'docx', 'odt', 'rtf'],
+  md: ['pdf', 'html', 'docx', 'odt', 'txt'],
   html: ['pdf', 'txt', 'docx', 'odt'],
   htm: ['pdf', 'txt', 'docx', 'odt']
 }
@@ -85,7 +86,7 @@ export function engineFor(srcExt: string, target: string): 'image' | 'pdf' | 'ff
   const k = kindOf(srcExt)
   const tk = kindOf(target)
   if (k === 'image' && tk === 'image') return 'image'
-  if (k === 'pdf' && tk === 'image') return 'pdf'
+  if (k === 'pdf' && (tk === 'image' || target === 'txt')) return 'pdf'
   if (k === 'image' && tk === 'pdf') return 'pdf'
   if (k === 'video' || k === 'audio') return 'ffmpeg'
   return 'libreoffice'

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -8,7 +8,27 @@ import {
   Repeat,
   Settings as Cog,
   Video,
-  type LucideIcon
+  Combine,
+  Scissors,
+  Trash2,
+  FileUp,
+  RotateCw,
+  ArrowUpDown,
+  Minimize2,
+  PenTool,
+  ListOrdered,
+  Lock,
+  Unlock,
+  Images,
+  Crop,
+  FileOutput,
+  AudioLines,
+  Activity,
+  Settings2,
+  Subtitles,
+  PlaySquare,
+  type LucideIcon,
+  FilePen
 } from 'lucide-react'
 import type { ToolId } from '@shared/types'
 import { useStore, type Section } from '../store'
@@ -18,29 +38,30 @@ interface Node {
   section: Section
   label: string
   icon: LucideIcon
-  tools?: { id: ToolId; label: string }[]
+  tools?: { id: ToolId; label: string; icon: LucideIcon }[]
 }
 
 const NAV: Node[] = [
-  { section: 'convert', label: 'Convert', icon: Repeat },
   {
     section: 'pdf',
     label: 'PDF Tools',
     icon: FileText,
     tools: [
-      { id: 'pdf.merge', label: 'Merge' },
-      { id: 'pdf.split', label: 'Split' },
-      { id: 'pdf.removePages', label: 'Remove Pages' },
-      { id: 'pdf.extractPages', label: 'Extract Pages' },
-      { id: 'pdf.rotate', label: 'Rotate' },
-      { id: 'pdf.reorder', label: 'Reorder' },
-      { id: 'pdf.compress', label: 'Compress' },
-      { id: 'pdf.watermark', label: 'Watermark' },
-      { id: 'pdf.pageNumbers', label: 'Page Numbers' },
-      { id: 'pdf.protect', label: 'Protect' },
-      { id: 'pdf.unlock', label: 'Unlock' },
-      { id: 'pdf.toImages', label: 'PDF → Images' },
-      { id: 'pdf.fromImages', label: 'Images → PDF' }
+      { id: 'convert', label: 'Convert', icon: Repeat },
+      { id: 'pdf.edit', label: 'Edit / Sign', icon: FilePen },
+      { id: 'pdf.merge', label: 'Merge', icon: Combine },
+      { id: 'pdf.split', label: 'Split', icon: Scissors },
+      { id: 'pdf.removePages', label: 'Remove Pages', icon: Trash2 },
+      { id: 'pdf.extractPages', label: 'Extract Pages', icon: FileUp },
+      { id: 'pdf.rotate', label: 'Rotate', icon: RotateCw },
+      { id: 'pdf.reorder', label: 'Reorder', icon: ArrowUpDown },
+      { id: 'pdf.compress', label: 'Compress', icon: Minimize2 },
+      { id: 'pdf.watermark', label: 'Watermark', icon: PenTool },
+      { id: 'pdf.pageNumbers', label: 'Page Numbers', icon: ListOrdered },
+      { id: 'pdf.protect', label: 'Protect', icon: Lock },
+      { id: 'pdf.unlock', label: 'Unlock', icon: Unlock },
+      { id: 'pdf.toImages', label: 'PDF → Images', icon: Images },
+      { id: 'pdf.fromImages', label: 'Images → PDF', icon: FileText }
     ]
   },
   {
@@ -48,11 +69,12 @@ const NAV: Node[] = [
     label: 'Image Tools',
     icon: Image,
     tools: [
-      { id: 'image.resize', label: 'Resize' },
-      { id: 'image.crop', label: 'Crop' },
-      { id: 'image.compress', label: 'Compress' },
-      { id: 'image.convert', label: 'Convert' },
-      { id: 'image.ico', label: 'ICO Generator' }
+      { id: 'image.resize', label: 'Resize', icon: Settings2 },
+      { id: 'image.crop', label: 'Crop', icon: Crop },
+      { id: 'image.rotate', label: 'Rotate / Flip', icon: RotateCw },
+      { id: 'image.compress', label: 'Compress', icon: Minimize2 },
+      { id: 'image.convert', label: 'Convert', icon: Repeat },
+      { id: 'image.ico', label: 'ICO Generator', icon: FileOutput }
     ]
   },
   {
@@ -60,13 +82,13 @@ const NAV: Node[] = [
     label: 'Video Tools',
     icon: Video,
     tools: [
-      { id: 'video.trim', label: 'Trim' },
-      { id: 'video.compress', label: 'Compress' },
-      { id: 'video.convert', label: 'Convert' },
-      { id: 'video.extractAudio', label: 'Extract Audio' },
-      { id: 'video.resolution', label: 'Resolution / FPS' },
-      { id: 'video.subtitles', label: 'Subtitles' },
-      { id: 'video.gif', label: 'Video → GIF' }
+      { id: 'video.trim', label: 'Trim', icon: Scissors },
+      { id: 'video.compress', label: 'Compress', icon: Minimize2 },
+      { id: 'video.convert', label: 'Convert', icon: Repeat },
+      { id: 'video.extractAudio', label: 'Extract Audio', icon: AudioLines },
+      { id: 'video.resolution', label: 'Resolution / FPS', icon: Settings2 },
+      { id: 'video.subtitles', label: 'Subtitles', icon: Subtitles },
+      { id: 'video.gif', label: 'Video → GIF', icon: PlaySquare }
     ]
   },
   {
@@ -74,85 +96,104 @@ const NAV: Node[] = [
     label: 'Audio Tools',
     icon: Music,
     tools: [
-      { id: 'audio.convert', label: 'Convert' },
-      { id: 'audio.trim', label: 'Trim' },
-      { id: 'audio.merge', label: 'Merge' },
-      { id: 'audio.bitrate', label: 'Bitrate' },
-      { id: 'video.extractAudio', label: 'Extract from video' },
-      { id: 'audio.normalize', label: 'Normalize' }
+      { id: 'audio.convert', label: 'Convert', icon: Repeat },
+      { id: 'audio.trim', label: 'Trim', icon: Scissors },
+      { id: 'audio.merge', label: 'Merge', icon: Combine },
+      { id: 'audio.bitrate', label: 'Bitrate', icon: Activity },
+      { id: 'video.extractAudio', label: 'Extract from video', icon: AudioLines },
+      { id: 'audio.normalize', label: 'Normalize', icon: Activity }
     ]
   },
   { section: 'settings', label: 'Settings', icon: Cog }
 ]
 
-/** VS Code's explorer tree: 28px rows, inline expanders, 2px accent indicator. */
-export function Sidebar(): JSX.Element {
+export function ActivityBar(): JSX.Element {
   const section = useStore((s) => s.section)
-  const tool = useStore((s) => s.tool)
   const setSection = useStore((s) => s.setSection)
-  const setTool = useStore((s) => s.setTool)
-  const [open, setOpen] = useState<Section[]>(['pdf'])
+  const sidebarVisible = useStore((s) => s.settings?.sidebarVisible ?? true)
+  const setSettings = useStore((s) => s.setSettings)
 
-  const toggle = (s: Section): void => setOpen((o) => (o.includes(s) ? o.filter((x) => x !== s) : [...o, s]))
+  const toggleSidebar = (target: Section) => {
+    if (section === target) {
+      void setSettings({ sidebarVisible: !sidebarVisible })
+    } else {
+      setSection(target)
+      if (!sidebarVisible) void setSettings({ sidebarVisible: true })
+    }
+  }
 
-  // The active section's tools are always visible — you can see where you are.
-  useEffect(() => {
-    setOpen((o) => (o.includes(section) ? o : [...o, section]))
-  }, [section])
+  const mainNav = NAV.filter(n => n.section !== 'settings')
+  const settingsNav = NAV.find(n => n.section === 'settings')!
 
   return (
-    <nav className="w-[220px] shrink-0 bg-panel border-r border-line flex flex-col overflow-y-auto py-1">
-      {NAV.map((n) => {
-        const Icon = n.icon
-        const expanded = open.includes(n.section)
-        const active = section === n.section
-        return (
-          <div key={n.section}>
-            <button
-              className="nav-item"
-              data-active={active && (!n.tools || !expanded)}
-              onClick={() => {
-                setSection(n.section)
-                if (n.tools && !expanded) toggle(n.section)
-              }}
-            >
-              {n.tools ? (
-                <span
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    toggle(n.section)
-                  }}
-                  className="-ml-1 text-muted"
-                >
-                  {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                </span>
-              ) : (
-                <span className="w-[13px]" />
-              )}
-              <Icon size={15} className="text-muted" />
-              <span className="truncate">{n.label}</span>
-            </button>
-
-            {n.tools && expanded && (
-              <div>
-                {n.tools.map((t) => (
-                  <button
-                    key={t.id}
-                    className={cx('nav-item pl-[42px] text-sm')}
-                    data-active={active && tool === t.id}
-                    onClick={() => {
-                      setSection(n.section)
-                      setTool(t.id)
-                    }}
-                  >
-                    <span className="truncate">{t.label}</span>
-                  </button>
-                ))}
-              </div>
+    <nav className="w-[48px] shrink-0 bg-panel border-r border-line flex flex-col items-center py-2">
+      <div className="flex-1 flex flex-col items-center w-full gap-2 mt-1">
+        {mainNav.map(n => (
+          <button
+            key={n.section}
+            onClick={() => toggleSidebar(n.section)}
+            className={cx(
+              'w-10 h-10 rounded-xl flex items-center justify-center transition-colors relative',
+              section === n.section ? 'bg-accent/10 text-accent' : 'text-muted hover:text-default hover:bg-hover'
             )}
-          </div>
-        )
-      })}
+            title={n.label}
+          >
+            {section === n.section && <div className="absolute left-0 top-1 bottom-1 w-[3px] bg-accent rounded-r-full" />}
+            <n.icon size={20} strokeWidth={2} />
+          </button>
+        ))}
+      </div>
+
+      <div className="shrink-0 w-full flex flex-col items-center gap-2">
+        <button
+          onClick={() => toggleSidebar('settings')}
+          className={cx(
+            'w-10 h-10 rounded-xl flex items-center justify-center transition-colors',
+            section === 'settings' ? 'text-accent bg-accent/10' : 'text-muted hover:text-default hover:bg-hover'
+          )}
+          title={settingsNav.label}
+        >
+          <settingsNav.icon size={20} strokeWidth={2} />
+        </button>
+      </div>
+    </nav>
+  )
+}
+
+export function Sidebar(): JSX.Element | null {
+  const section = useStore((s) => s.section)
+  const tool = useStore((s) => s.tool)
+  const setTool = useStore((s) => s.setTool)
+  const visible = useStore((s) => s.settings?.sidebarVisible ?? true)
+
+  if (!visible) return null
+
+  const activeGroup = NAV.find((n) => n.section === section)
+  if (!activeGroup || !activeGroup.tools) return null
+
+  return (
+    <nav className="w-[200px] shrink-0 bg-panel border-r border-line flex flex-col">
+      <div className="px-4 h-10 flex items-center text-xs font-semibold uppercase tracking-wider text-muted sticky top-0 bg-panel/90 backdrop-blur-sm z-10 shrink-0 border-b border-line">
+        {activeGroup.label}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto py-2">
+        <div className="flex flex-col">
+          {activeGroup.tools.map((t) => (
+            <button
+              key={t.id}
+              className={cx(
+                'nav-item pl-[16px] text-sm gap-3 py-1.5 mx-2 rounded-md',
+                tool === t.id ? 'text-accent bg-accent/10 font-medium' : 'text-default hover:bg-hover'
+              )}
+              onClick={() => setTool(t.id)}
+            >
+              <t.icon size={16} className={tool === t.id ? 'text-accent' : 'text-muted'} />
+              <span className="truncate">{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
     </nav>
   )
 }

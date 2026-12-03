@@ -6,11 +6,11 @@ import { sanitize } from '@shared/naming'
 import type { Job, SaveOutcome, SaveRequest, Settings } from '@shared/types'
 import { getSettings, setSettings } from './settings'
 import { detectEngines, engines, locateLibreOffice } from './engines'
-import { getLogs, logError, logInfo } from './logs'
-import { cancel, discard, enqueue, getResult, markReady, markSaved, markSaving } from './queue'
-import { CollisionError, DiskFullError, commit, clearJob } from './temp'
+import { getLogs, clearLogs, logError, logInfo } from './logs'
+import { cancel, clearResult, discard, enqueue, getResult, markReady, markSaved, markSaving } from './queue'
+import { CollisionError, DiskFullError, commit } from './temp'
 import { syncTray } from './tray'
-import { probeFile } from './services/probe'
+import { expandPaths, probeFile } from './services/probe'
 import * as render from './services/pdfrender'
 import * as docs from './services/docs'
 
@@ -53,8 +53,9 @@ export function registerIpc(): void {
     return r.canceled ? null : r.filePaths[0]
   })
 
-  ipcMain.handle(IPC.probe, async (_e, paths: string[]) => {
+  ipcMain.handle(IPC.probe, async (_e, input: string[]) => {
     const out = []
+    const paths = await expandPaths(input)
     for (const p of paths) {
       try {
         out.push(await probeFile(p))
@@ -77,6 +78,8 @@ export function registerIpc(): void {
   // ── pdf rendering ────────────────────────────────────────
   ipcMain.handle(IPC.pdfRender, (_e, src: string, page: number, opts) => render.renderPage(src, page, opts))
   ipcMain.handle(IPC.pdfThumbs, (_e, src: string, opts) => render.renderThumbs(src, opts))
+  ipcMain.handle(IPC.pdfCount, (_e, src: string, password?: string) => render.pageCount(src, password))
+  ipcMain.handle(IPC.pdfText, (_e, src: string, page: number) => render.textRuns(src, page))
 
   // ── jobs ─────────────────────────────────────────────────
   ipcMain.handle(IPC.jobRun, async (_e, job: Job) => {
@@ -117,7 +120,9 @@ export function registerIpc(): void {
         // IPC never reaches the filesystem unsanitized (reserved names, traversal, …).
         const filename = sanitize(path.basename(req.filenames?.[i] || a.filename))
         const destDir = a.subdir ? path.join(dir, a.subdir) : dir
-        const saved = await commit(a.tempPath, destDir, filename, mode as any)
+        // Never replace one of this job's own inputs, whatever the overwrite setting says.
+        const clobbersInput = entry.job.inputs.some((f) => path.resolve(f.path) === path.resolve(destDir, filename))
+        const saved = await commit(a.tempPath, destDir, filename, clobbersInput ? 'rename' : (mode as any))
         a.savedPath = saved
         paths.push(saved)
       }
@@ -141,9 +146,10 @@ export function registerIpc(): void {
 
     markSaved(req.jobId)
     logInfo(`Saved ${paths.length} file(s) → ${dir}`, req.jobId)
-    await clearJob(req.jobId).catch(() => {})
+    await clearResult(req.jobId).catch(() => {})
 
-    if (s.notifyOnComplete && Notification.isSupported()) {
+    const focused = BrowserWindow.getAllWindows().some((w) => w.isVisible() && w.isFocused())
+    if (s.notifyOnComplete && !focused && Notification.isSupported()) {
       new Notification({
         title: 'Morphix',
         body: paths.length === 1 ? `Saved ${path.basename(paths[0])}` : `Saved ${paths.length} files`
@@ -171,6 +177,7 @@ export function registerIpc(): void {
     return detectEngines()
   })
   ipcMain.handle(IPC.logs, () => getLogs())
+  ipcMain.handle(IPC.logsClear, () => clearLogs())
   ipcMain.handle(IPC.appInfo, () => ({
     version: app.getVersion(),
     platform: process.platform,

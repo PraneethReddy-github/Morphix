@@ -12,7 +12,7 @@ import type {
   ToolId
 } from '@shared/types'
 import { kindOf, targetsFor, toolAccepts, whyRejected } from '@shared/formats'
-import { basename, formatBytes, renderPattern } from '@shared/naming'
+import { formatBytes, renderPattern } from '@shared/naming'
 import { api } from './api'
 
 export type Section = 'convert' | 'pdf' | 'image' | 'video' | 'audio' | 'settings'
@@ -27,7 +27,6 @@ export const AUTO_TOOLS = new Set<ToolId>([
   'pdf.removePages',
   'pdf.extractPages',
   'pdf.rotate',
-  'pdf.reorder',
   'pdf.watermark',
   'pdf.pageNumbers',
   'pdf.fromImages',
@@ -35,6 +34,7 @@ export const AUTO_TOOLS = new Set<ToolId>([
   'image.crop',
   'image.compress',
   'image.convert',
+  'image.rotate',
   'image.ico'
 ])
 
@@ -111,6 +111,7 @@ interface State {
   setSettings: (patch: Partial<Settings>) => Promise<void>
   locateLibreOffice: () => Promise<void>
   toggleLogs: () => void
+  clearLogs: () => void
   toast: (msg: string, action?: Toast['action']) => void
   dropToast: (id: string) => void
   dismissBanner: () => void
@@ -126,7 +127,8 @@ function defaultOptions(tool: ToolId, files: FileRef[], settings: Settings | nul
 
   if (tool === 'convert' && f) {
     const targets = targetsFor(f.ext)
-    o.target = targets[0]
+    // Converting to the format it already is would be a no-op; start with the first real change.
+    o.target = targets.find((t) => t !== f.ext && !(t === 'jpg' && f.ext === 'jpeg')) ?? targets[0]
     if (f.kind === 'image' || f.kind === 'video' || f.kind === 'audio') o.quality = 80
     if (f.kind === 'pdf') o.dpi = 150
   }
@@ -134,9 +136,11 @@ function defaultOptions(tool: ToolId, files: FileRef[], settings: Settings | nul
     o.target = f && kindOf(f.ext) === 'image' && f.ext !== 'svg' ? (f.ext === 'jpeg' ? 'jpg' : f.ext) : 'png'
     o.quality = 80
     if (tool === 'image.resize' && f?.meta.width) o.resize = { width: f.meta.width, height: f.meta.height }
+    if (tool === 'image.rotate') Object.assign(o, { rotate: 90, flipH: false, flipV: false })
     if (tool === 'image.ico') o.sizes = [16, 32, 48, 64, 128, 256]
   }
   if (tool === 'pdf.compress') o.preset = 'ebook'
+  if (tool === 'pdf.edit') Object.assign(o, { items: [], flatten: false })
   if (tool === 'pdf.toImages') Object.assign(o, { target: 'png', dpi: 150 })
   if (tool === 'pdf.watermark')
     Object.assign(o, { mode: 'text', text: 'DRAFT', fontSize: 48, opacity: 0.3, angle: 45, position: 'center' })
@@ -169,8 +173,8 @@ function blankJob(id: string, tool: ToolId, inputs: FileRef[], options: Options)
 }
 
 export const useStore = create<State>((set, get) => ({
-  section: 'convert',
-  tool: 'convert',
+  section: 'pdf',
+  tool: 'pdf.compress',
   files: [],
   selected: null,
   batch: false,
@@ -204,10 +208,16 @@ export const useStore = create<State>((set, get) => ({
 
     api.logs.onAppend((e) => set((s) => ({ logs: [...s.logs.slice(-1999), e] })))
 
+    // "Open with Morphix", a second launch, or files passed on the command line.
+    api.files.onOpenRequest((paths) => void get().addPaths(paths))
+    void api.files.takePending().then((paths) => get().addPaths(paths))
+
     api.jobs.onProgress((e) => {
       set((s) => {
         const job = s.jobs[e.jobId]
         if (!job) return s
+        // The user moved on (options changed, discarded): late events from the old run don't apply.
+        if (job.stage === 'stale' || job.stage === 'idle') return s
         const next: Job = {
           ...job,
           stage: e.stage as Stage,
@@ -225,7 +235,7 @@ export const useStore = create<State>((set, get) => ({
   setSection(section) {
     const first: Record<Section, ToolId> = {
       convert: 'convert',
-      pdf: 'pdf.merge',
+      pdf: 'pdf.compress',
       image: 'image.resize',
       video: 'video.trim',
       audio: 'audio.convert',
@@ -247,9 +257,41 @@ export const useStore = create<State>((set, get) => ({
 
   addFiles(incoming) {
     const existing = new Set(get().files.map((f) => f.path))
-    const files = [...get().files, ...incoming.filter((f) => !existing.has(f.path))]
+    const newFiles = incoming.filter((f) => !existing.has(f.path))
+    if (!newFiles.length) return
+    const wasEmpty = get().files.length === 0
+    const files = [...get().files, ...newFiles]
     void api.files.allow(files.map((f) => f.path))
-    set({ files, selected: get().selected ?? files[0]?.id ?? null })
+
+    let { section, tool } = get()
+    if (wasEmpty) {
+      const allPdfs = newFiles.every(f => f.kind === 'pdf')
+      const allImages = newFiles.every(f => f.kind === 'image')
+      const allVideos = newFiles.every(f => f.kind === 'video')
+      const allAudio = newFiles.every(f => f.kind === 'audio')
+      const currentAccepts = newFiles.every(f => toolAccepts(tool, f.kind))
+
+      if (section === 'convert' || !currentAccepts) {
+        if (allPdfs) {
+          section = 'pdf'
+          tool = 'pdf.compress'
+        } else if (allImages) {
+          section = 'image'
+          tool = 'image.convert'
+        } else if (allVideos) {
+          section = 'video'
+          tool = 'video.convert'
+        } else if (allAudio) {
+          section = 'audio'
+          tool = 'audio.convert'
+        } else {
+          section = 'pdf'
+          tool = 'convert'
+        }
+      }
+    }
+
+    set({ section, tool, files, selected: get().selected ?? files[0]?.id ?? null })
     seedJobs(set, get)
   },
 
@@ -257,6 +299,8 @@ export const useStore = create<State>((set, get) => ({
     if (!paths.length) return
     const files = await api.files.probe(paths)
     get().addFiles(files)
+    const missed = paths.length - files.length
+    if (missed > 0) get().toast(`Couldn't read ${missed} item${missed > 1 ? 's' : ''} — see Logs`)
   },
 
   async openFiles() {
@@ -380,15 +424,22 @@ export const useStore = create<State>((set, get) => ({
 
     const running: Job = { ...job, options: get().optionsOf(id), stage: 'running', progress: 0, error: undefined }
     set((s) => ({ jobs: { ...s.jobs, [id]: running } }))
+    const run = (runSeq.get(id) ?? 0) + 1
+    runSeq.set(id, run)
+    // Only the newest run of a job may write its outcome; a superseded one is silently dropped.
+    const current = (): boolean => runSeq.get(id) === run && !!get().jobs[id] && get().jobs[id].stage !== 'stale'
 
     try {
       const result: JobResult = await api.jobs.run(running)
+      if (!current()) return
       set((s) => ({
         jobs: { ...s.jobs, [id]: { ...s.jobs[id], stage: 'ready', progress: 1, result, error: undefined } }
       }))
     } catch (e: any) {
+      if (!current()) return
+      const msg = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
       set((s) => ({
-        jobs: { ...s.jobs, [id]: { ...s.jobs[id], stage: 'failed', progress: 0, error: e?.message ?? String(e) } }
+        jobs: { ...s.jobs, [id]: { ...s.jobs[id], stage: 'failed', progress: 0, error: msg } }
       }))
     }
   },
@@ -416,7 +467,7 @@ export const useStore = create<State>((set, get) => ({
     if (outcome.ok) {
       if (!outcome.paths.length) return // the user chose Skip
       const first = outcome.paths[0]
-      get().toast(outcome.paths.length === 1 ? `Saved ${basename(first)}` : `Saved ${outcome.paths.length} files`, {
+      get().toast(outcome.paths.length === 1 ? `Saved ${fileName(first)}` : `Saved ${outcome.paths.length} files`, {
         label: 'Show',
         run: () => void api.files.reveal(first)
       })
@@ -441,7 +492,7 @@ export const useStore = create<State>((set, get) => ({
     const outcome = await api.jobs.save({ jobId: c.jobId, filenames, dir: job.save.dir, resolution: choice })
 
     if (outcome.ok && outcome.paths.length) {
-      get().toast(`Saved ${basename(outcome.paths[0])}`, {
+      get().toast(`Saved ${fileName(outcome.paths[0])}`, {
         label: 'Show',
         run: () => void api.files.reveal(outcome.paths[0])
       })
@@ -499,6 +550,11 @@ export const useStore = create<State>((set, get) => ({
     set({ logOpen: !get().logOpen })
   },
 
+  clearLogs() {
+    void api.logs.clear()
+    set({ logs: [] })
+  },
+
   toast(msg, action) {
     const id = crypto.randomUUID()
     set((s) => ({ toasts: [...s.toasts, { id, msg, action }] }))
@@ -521,6 +577,11 @@ export const useStore = create<State>((set, get) => ({
     void get().setSettings({ firstRunBannerDismissed: true })
   }
 }))
+
+const runSeq = new Map<string, number>()
+
+/** Last path segment, any OS separator (shared `basename` strips the extension instead). */
+const fileName = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 /** Create/refresh the Job objects for the current tool + file set. */
 function seedJobs(set: any, get: () => State): void {

@@ -1,7 +1,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createCanvas, Path2D, DOMMatrix, ImageData, type Canvas } from '@napi-rs/canvas'
-import type { RenderedPage } from '@shared/types'
+import type { RenderedPage, TextRun } from '@shared/types'
 
 type Pdfjs = typeof import('pdfjs-dist/legacy/build/pdf.mjs')
 type RenderParams = Parameters<import('pdfjs-dist').PDFPageProxy['render']>[0]
@@ -155,5 +155,65 @@ export async function toImages(
       opts.onProgress?.((i + 1) / list.length)
     }
     return out
+  })
+}
+
+/** Plain-text extraction (LibreOffice's PDF import yields drawing frames, which export to empty TXT). */
+export async function extractText(src: string): Promise<string> {
+  return withDoc(src, undefined, async (doc) => {
+    const out: string[] = []
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i)
+      const tc = await page.getTextContent()
+      let line = ''
+      const lines: string[] = []
+      for (const it of tc.items as { str?: string; hasEOL?: boolean }[]) {
+        line += it.str ?? ''
+        if (it.hasEOL) {
+          lines.push(line)
+          line = ''
+        }
+      }
+      if (line) lines.push(line)
+      out.push(lines.join('\n'))
+      page.cleanup()
+    }
+    return out.join('\n\f\n')
+  })
+}
+
+/** Existing text runs on one page as display-space fractions (top-left origin), for click-to-edit. */
+export async function textRuns(src: string, page: number): Promise<TextRun[]> {
+  const mod = await pdfjs()
+  return withDoc(src, undefined, async (doc) => {
+    const p = await doc.getPage(page)
+    try {
+      const vp = p.getViewport({ scale: 1 })
+      const tc = await p.getTextContent()
+      const out: TextRun[] = []
+      for (const it of tc.items as { str?: string; transform?: number[]; width?: number }[]) {
+        if (!it.str?.trim() || !it.transform) continue
+        const t = mod.Util.transform(vp.transform, it.transform)
+        const fontH = Math.hypot(t[2], t[3])
+        // shortcut: assumes horizontal text in display space; vertical/rotated runs get a rough box.
+        const w = (it.width ?? 0) * vp.scale
+        out.push({ str: it.str, x: t[4] / vp.width, y: (t[5] - fontH) / vp.height, w: w / vp.width, h: (fontH * 1.15) / vp.height })
+      }
+      return out
+    } finally {
+      p.cleanup()
+    }
+  })
+}
+
+/** Render and consume one page at a time so long documents don't retain every canvas. */
+export async function rasterPages(
+  src: string | Uint8Array,
+  pages: number[],
+  scale: number,
+  consume: (page: number, canvas: Canvas) => Promise<void>
+): Promise<void> {
+  await withDoc(src, undefined, async (doc) => {
+    for (const n of pages) await consume(n, (await raster(doc, n, { scale })).canvas)
   })
 }

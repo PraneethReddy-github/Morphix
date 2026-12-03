@@ -27,7 +27,7 @@ export function registerSchemePrivileges(): void {
   protocol.registerSchemesAsPrivileged([
     {
       scheme: SCHEME,
-      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: false }
+      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, bypassCSP: false }
     }
   ])
 }
@@ -73,7 +73,8 @@ export function registerProtocol(): void {
             'Content-Length': String(end - start + 1),
             'Content-Range': `bytes ${start}-${end}/${stat.size}`,
             'Accept-Ranges': 'bytes',
-            'Cache-Control': 'no-store'
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*'
           }
         })
       }
@@ -85,7 +86,8 @@ export function registerProtocol(): void {
         'Content-Type': type,
         'Content-Length': String(stat.size),
         'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-store'
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*'
       }
     })
   })

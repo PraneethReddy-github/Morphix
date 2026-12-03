@@ -7,6 +7,7 @@ import { FileList } from '../components/FileList'
 import { ActionBar } from '../components/ActionBar'
 import { Button, Check, Field, Group, Input, Select, Slider, Empty } from '../components/ui'
 import { PageGrid } from '../preview/PageGrid'
+import { EditorPanel } from '../preview/PdfEditor'
 
 /** Tools driven by the shared page grid. */
 const GRID_TOOLS: ToolId[] = ['pdf.removePages', 'pdf.extractPages', 'pdf.rotate', 'pdf.reorder', 'pdf.split']
@@ -21,6 +22,12 @@ export function PdfToolsView(): JSX.Element {
   const file = files.find((f) => f.id === selected) ?? files[0]
   const multi = MULTI.includes(tool)
   const jobId = multi ? GROUP_ID : (file?.id ?? '')
+  const o = useOptions(jobId)
+
+  let disabled = false
+  if (tool === 'pdf.unlock') disabled = !file?.meta.encrypted
+  if (tool === 'pdf.protect') disabled = !o.userPassword && !o.ownerPassword
+  if (tool === 'pdf.edit') disabled = !o.items?.length
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -28,26 +35,12 @@ export function PdfToolsView(): JSX.Element {
 
       {files.length > 0 && (
         <>
-          {multi ? (
-            <FileList reorderable />
-          ) : (
-            files.length > 1 && <div className="shrink-0 max-h-[140px] overflow-auto border-b border-line"><FileList /></div>
-          )}
+          <div className="shrink-0 max-h-[140px] overflow-auto border-b border-line">
+            <FileList reorderable={multi} />
+          </div>
 
-          <div className="flex-1 min-h-0 flex">
-            <div className="flex-1 min-w-0 overflow-auto">
-              {GRID_TOOLS.includes(tool) && file?.kind === 'pdf' ? (
-                <GridForTool jobId={jobId} src={file.path} />
-              ) : (
-                <Empty>
-                  {multi
-                    ? 'Drag the rows to set the order. The result updates automatically.'
-                    : 'Set the options on the right — the preview updates automatically.'}
-                </Empty>
-              )}
-            </div>
-
-            <aside className="w-[280px] shrink-0 border-l border-line overflow-y-auto p-3">
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className={tool === 'pdf.edit' ? 'flex-1 min-h-0 p-3 overflow-y-auto' : 'shrink-0 p-3 border-b border-line overflow-y-auto max-h-[300px]'}>
               <Options jobId={jobId} pages={file?.meta.pages ?? 0} />
               {tool === 'pdf.compress' && !engines?.ghostscript.found && (
                 <p className="text-xs text-warn mt-3">
@@ -59,10 +52,16 @@ export function PdfToolsView(): JSX.Element {
                 !engines?.ghostscript.found && (
                   <p className="text-xs text-warn mt-3">Password tools need qpdf or Ghostscript installed.</p>
                 )}
-            </aside>
+            </div>
+
+            {GRID_TOOLS.includes(tool) && file?.kind === 'pdf' && (
+              <div className="flex-1 min-h-0 overflow-auto relative">
+                <GridForTool jobId={jobId} src={file.path} />
+              </div>
+            )}
           </div>
 
-          <ActionBar label="Apply" />
+          <ActionBar label="Apply" disabled={disabled} />
         </>
       )}
     </div>
@@ -109,6 +108,9 @@ function Options({ jobId, pages }: { jobId: string; pages: number }): JSX.Elemen
   const rangeText = useMemo(() => formatRanges(selection), [selection])
 
   switch (tool) {
+    case 'pdf.edit':
+      return <EditorPanel jobId={jobId} />
+
     case 'pdf.merge':
       return (
         <Group title="Merge">
@@ -219,9 +221,9 @@ function Options({ jobId, pages }: { jobId: string; pages: number }): JSX.Elemen
         <Group title="Compress">
           <Field label="Preset">
             <Select value={o.preset ?? 'ebook'} onChange={(e) => set({ preset: e.target.value })}>
-              <option value="screen">Screen — 72 DPI</option>
-              <option value="ebook">Ebook — 150 DPI</option>
-              <option value="printer">Print — 300 DPI</option>
+              <option value="screen">Low Quality (Screen - 72 DPI)</option>
+              <option value="ebook">Medium Quality (Ebook - 150 DPI)</option>
+              <option value="printer">High Quality (Print - 300 DPI)</option>
             </Select>
           </Field>
         </Group>
@@ -329,14 +331,23 @@ function Options({ jobId, pages }: { jobId: string; pages: number }): JSX.Elemen
         </Group>
       )
 
-    case 'pdf.unlock':
+    case 'pdf.unlock': {
+      const file = files.find((f) => f.id === jobId)
+      if (file && !file.meta.encrypted) {
+        return (
+          <Group title="Unlock">
+            <Empty>This PDF is not encrypted and doesn't need to be unlocked.</Empty>
+          </Group>
+        )
+      }
       return (
         <Group title="Unlock">
-          <Field label="Current password" hint="The password the document opens with">
+          <Field label="Current password" hint="Leave empty if the PDF opens without a password (owner lock only).">
             <Input type="password" value={o.password ?? ''} onChange={(e) => set({ password: e.target.value })} />
           </Field>
         </Group>
       )
+    }
 
     case 'pdf.toImages':
       return (

@@ -326,7 +326,10 @@
   }
   input[type='range']::-webkit-slider-runnable-track {
     height: 2px;
-    background: var(--border);
+    background: linear-gradient(to right, var(--accent) var(--pct, 0%), var(--border) var(--pct, 0%));
+  }
+  input[type='range']:disabled::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--text-muted) var(--pct, 0%), var(--border) var(--pct, 0%));
   }
   input[type='range']::-webkit-slider-thumb {
     appearance: none;

@@ -33,18 +33,18 @@ export function ImageToolsView(): JSX.Element {
             <FileList />
           </div>
 
-          <div className="flex-1 min-h-0 flex">
-            <div className="flex-1 min-w-0 min-h-0">
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="shrink-0 p-3 border-b border-line overflow-y-auto max-h-[300px]">
+              <Options file={file} />
+            </div>
+
+            <div className="flex-1 min-h-0 relative">
               {tool === 'image.crop' ? (
                 <CropEditor file={file} />
               ) : (
                 <Empty>The preview updates automatically as you change the settings.</Empty>
               )}
             </div>
-
-            <aside className="w-[280px] shrink-0 border-l border-line overflow-y-auto p-3">
-              <Options file={file} />
-            </aside>
           </div>
 
           <ActionBar label="Apply" />
@@ -64,7 +64,7 @@ function Options({ file }: { file: FileRef }): JSX.Element {
   const ow = file.meta.width ?? 0
   const oh = file.meta.height ?? 0
   const aspect = ow && oh ? ow / oh : 1
-  const lossy = ['jpg', 'webp', 'avif'].includes(o.target ?? '')
+  const lossy = ['jpg', 'webp', 'avif', 'png'].includes(o.target ?? '')
 
   const resize = o.resize ?? { width: ow, height: oh }
 
@@ -153,15 +153,42 @@ function Options({ file }: { file: FileRef }): JSX.Element {
       return (
         <>
           <Group title="Compress">
-            <Slider label="Quality" min={1} max={100} value={o.quality ?? 80} unit="%" onChange={(v) => set({ quality: v })} />
-            <p className="text-xs text-muted">The diff strip shows the real encoded size — nothing is estimated.</p>
+            {lossy ? (
+              <Slider label="Quality" min={1} max={100} value={o.quality ?? 80} unit="%" onChange={(v) => set({ quality: v })} />
+            ) : (
+              <p className="text-xs text-muted">This format is lossless. To reduce file size, change the output format below to WEBP or JPG.</p>
+            )}
           </Group>
-          <Format o={o} set={set} lossy={lossy} />
+          <Format o={o} set={set} lossy={false} />
         </>
       )
 
     case 'image.convert':
       return <Format o={o} set={set} lossy={lossy} standalone />
+
+    case 'image.rotate': {
+      const r: number = o.rotate ?? 0
+      return (
+        <>
+          <Group title="Rotate / Flip">
+            <div className="grid grid-cols-4 gap-1">
+              {[0, 90, 180, 270].map((d) => (
+                <Button key={d} className={cx('text-xs', r === d && 'border-accent text-accent')} onClick={() => set({ rotate: d })}>
+                  {d === 0 ? 'None' : `${d}°`}
+                </Button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              <Button className="text-xs" onClick={() => set({ rotate: (r + 270) % 360 })}>↺ Left</Button>
+              <Button className="text-xs" onClick={() => set({ rotate: (r + 90) % 360 })}>↻ Right</Button>
+            </div>
+            <Check checked={!!o.flipH} onChange={(v) => set({ flipH: v })} label="Flip horizontal (mirror)" />
+            <Check checked={!!o.flipV} onChange={(v) => set({ flipV: v })} label="Flip vertical" />
+          </Group>
+          <Format o={o} set={set} lossy={lossy} />
+        </>
+      )
+    }
 
     case 'image.ico': {
       const sizes: number[] = o.sizes ?? []

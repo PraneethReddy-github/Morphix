@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { FileMeta } from '@shared/types'
-import { loProfileArg, sofficePath } from '../engines'
+import { loProfileArg, loProfileDir, sofficePath } from '../engines'
 import { logCommand, logWarn } from './../logs'
 import type { RunCtx } from './router'
 
@@ -14,9 +14,11 @@ const FILTERS: Record<string, string> = {
   pdf: 'pdf'
 }
 
+const SHEETS = new Set(['xlsx', 'xls', 'ods', 'csv'])
+
 function filterFor(target: string, srcExt: string): string {
-  if (target === 'txt' && (srcExt === 'xlsx' || srcExt === 'xls' || srcExt === 'ods')) return 'csv'
-  if (target === 'html' && (srcExt === 'xlsx' || srcExt === 'xls' || srcExt === 'ods')) return 'html:HTML (StarCalc)'
+  if (target === 'txt' && SHEETS.has(srcExt)) return 'csv'
+  if (target === 'html' && SHEETS.has(srcExt)) return 'html:HTML (StarCalc)'
   if (target === 'png') return 'png'
   return FILTERS[target] ?? target
 }
@@ -38,10 +40,12 @@ export async function convert(input: string, target: string, outDir: string, ctx
     '--norestore',
     '--invisible',
     '--nolockcheck',
-    loProfileArg(ctx.jobId),
+    loProfileArg(ctx.runId),
     // A PDF has no import filter by default ("no export filter … aborting") — it must be
     // opened as a Writer document explicitly before it can be exported to DOCX/ODT/TXT/…
     ...(srcExt === 'pdf' ? ['--infilter=writer_pdf_import'] : []),
+    // HTML opens in Writer/Web, which has no DOCX/ODT export; load it as a normal Writer doc.
+    ...(srcExt === 'html' || srcExt === 'htm' ? ['--infilter=HTML (StarWriter)'] : []),
     '--convert-to',
     filterFor(target, srcExt),
     '--outdir',
@@ -50,7 +54,13 @@ export async function convert(input: string, target: string, outDir: string, ctx
   ]
 
   logCommand(soffice, args, ctx.jobId)
-  const stderr = await run(soffice, args, ctx)
+  let stderr: string
+  try {
+    stderr = await run(soffice, args, ctx)
+  } finally {
+    // Each run gets a fresh ~0.3 MB profile; without this they pile up in tmp forever.
+    await fsp.rm(loProfileDir(ctx.runId), { recursive: true, force: true }).catch(() => {})
+  }
 
   // LibreOffice names the output <input-stem>.<target> and ignores the filter suffix.
   const produced = path.join(outDir, `${path.basename(input, path.extname(input))}.${target}`)

@@ -3,7 +3,7 @@ import { AUTO_TOOLS, useJobIds, useStore } from '../store'
 import { Button } from './ui'
 
 /** Bottom of the work area. Primary action is the only accent button on screen. */
-export function ActionBar({ label = 'Convert', children }: { label?: string; children?: ReactNode }): JSX.Element | null {
+export function ActionBar({ label = 'Convert', disabled = false, children }: { label?: string; disabled?: boolean; children?: ReactNode }): JSX.Element | null {
   const tool = useStore((s) => s.tool)
   const files = useStore((s) => s.files)
   const jobs = useStore((s) => s.jobs)
@@ -25,7 +25,7 @@ export function ActionBar({ label = 'Convert', children }: { label?: string; chi
         <Button onClick={() => running.forEach(cancel)}>Cancel</Button>
       ) : (
         !auto && (
-          <Button variant="primary" onClick={() => void previewAll()} title="Ctrl+Enter">
+          <Button variant="primary" disabled={disabled} onClick={() => void previewAll()} title="Ctrl+Enter">
             {label}
           </Button>
         )

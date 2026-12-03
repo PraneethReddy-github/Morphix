@@ -54,10 +54,12 @@ export type ToolId =
   | 'pdf.unlock'
   | 'pdf.toImages'
   | 'pdf.fromImages'
+  | 'pdf.edit'
   | 'image.resize'
   | 'image.crop'
   | 'image.compress'
   | 'image.convert'
+  | 'image.rotate'
   | 'image.ico'
   | 'video.trim'
   | 'video.compress'
@@ -71,6 +73,38 @@ export type ToolId =
   | 'audio.merge'
   | 'audio.bitrate'
   | 'audio.normalize'
+
+/**
+ * One overlay in the PDF editor. Geometry is in fractions of the page AS DISPLAYED
+ * (rotation applied), origin top-left — independent of render size.
+ */
+export type EditKind = 'text' | 'image' | 'whiteout' | 'blur' | 'redact'
+export interface EditItem {
+  id: string
+  page: number // 1-based
+  kind: EditKind
+  x: number
+  y: number
+  w: number
+  h: number
+  text?: string
+  /** Font size as a fraction of the displayed page height. */
+  size?: number
+  color?: string // #rrggbb
+  font?: 'sans' | 'serif' | 'mono'
+  bold?: boolean
+  /** PNG/JPEG data URL for images and signatures. */
+  src?: string
+}
+
+/** A run of existing text on a page, same coordinate space as EditItem. */
+export interface TextRun {
+  str: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
 /** Free-form per tool; validated in the router. */
 export type Options = Record<string, any>
@@ -152,6 +186,8 @@ export interface Settings {
   libreOfficePath: string | null
   logDrawerHeight: number
   firstRunBannerDismissed: boolean
+  /** Last window geometry, restored on launch. */
+  window?: { x?: number; y?: number; width: number; height: number; maximized: boolean }
 }
 
 export interface EngineStatus {

@@ -1,9 +1,30 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import fs from 'node:fs'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createCanvas, loadImage, ImageData, type Canvas } from '@napi-rs/canvas'
 import * as UTIF from 'utif2'
 import type { FileMeta } from '@shared/types'
 import { mimeOf } from '@shared/formats'
+import { ffmpegPath } from '../engines'
+
+const pExecFile = promisify(execFile)
+
+/** pngquant-bin is ESM-only; resolve its vendored binary directly instead of importing it. */
+let pngquantBin: string | null | undefined
+function pngquantPath(): string | null {
+  if (pngquantBin !== undefined) return pngquantBin
+  try {
+    const dir = path.dirname(require.resolve('pngquant-bin'))
+    const p = path.join(dir, 'vendor', process.platform === 'win32' ? 'pngquant.exe' : 'pngquant')
+      .replace('app.asar', 'app.asar.unpacked')
+    pngquantBin = fs.existsSync(p) ? p : null
+  } catch {
+    pngquantBin = null
+  }
+  return pngquantBin
+}
 
 export interface ImageOp {
   target: string
@@ -12,6 +33,11 @@ export interface ImageOp {
   crop?: { x: number; y: number; width: number; height: number }
   scale?: number
   stripMetadata?: boolean
+  quantizePng?: boolean
+  /** Clockwise degrees, applied after crop/resize. */
+  rotate?: 0 | 90 | 180 | 270
+  flipH?: boolean
+  flipV?: boolean
 }
 
 const ALPHA_FORMATS = new Set(['png', 'webp', 'gif', 'ico', 'avif', 'tiff', 'tif'])
@@ -57,7 +83,15 @@ async function decode(input: string, scale = 1): Promise<Canvas> {
   try {
     img = await loadImage(buf)
   } catch (e) {
-    throw new Error(`Cannot decode image: ${path.basename(input)} (${(e as Error).message})`)
+    try {
+      // Fallback: If skia-canvas fails (e.g., throwing "Invalid SVG image" for a valid but quirky PNG),
+      // we use ffmpeg to decode it into a clean PNG buffer.
+      const bin = ffmpegPath()
+      const { stdout } = await pExecFile(bin, ['-v', 'error', '-i', input, '-vframes', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'], { encoding: 'buffer', maxBuffer: 50 * 1024 * 1024 })
+      img = await loadImage(stdout)
+    } catch (fallbackErr) {
+      throw new Error(`Cannot decode image: ${path.basename(input)} (Original: ${(e as Error).message} | Fallback: ${(fallbackErr as Error).message})`)
+    }
   }
   const w = Math.max(1, Math.round(img.width * scale))
   const h = Math.max(1, Math.round(img.height * scale))
@@ -146,12 +180,41 @@ function flatten(canvas: Canvas): Canvas {
   return out
 }
 
-async function encodeTo(canvas: Canvas, target: string, quality?: number): Promise<Buffer> {
+async function compressPng(buffer: Buffer, quality: number): Promise<Buffer> {
+  const bin = pngquantPath()
+  if (!bin) return buffer
+  return new Promise((resolve, reject) => {
+    // pngquant takes a min-max quality range (0-100)
+    const min = Math.max(0, quality - 15)
+    const proc = spawn(bin, ['--quality', `${min}-${quality}`, '-'])
+    const chunks: Buffer[] = []
+    let err = ''
+    proc.stdout.on('data', (b) => chunks.push(b))
+    proc.stderr.on('data', (b) => (err += b.toString()))
+    proc.on('close', (code) => {
+      // 99 means the compressed size is larger than the original, which is handled gracefully
+      if (code !== 0 && code !== 99) {
+        reject(new Error(`pngquant failed (${code}): ${err}`))
+      } else {
+        const out = Buffer.concat(chunks)
+        // Ensure we don't return a larger file
+        resolve(out.length > 0 && out.length < buffer.length ? out : buffer)
+      }
+    })
+    proc.on('error', reject)
+    proc.stdin.write(buffer)
+    proc.stdin.end()
+  })
+}
+
+async function encodeTo(canvas: Canvas, target: string, quality?: number, quantizePng = false): Promise<Buffer> {
   const t = target === 'jpg' ? 'jpeg' : target === 'tif' ? 'tiff' : target
   const q = quality === undefined ? undefined : clamp(Math.round(quality), 1, 100)
   switch (t) {
-    case 'png':
-      return canvas.encode('png')
+    case 'png': {
+      const buf = await canvas.encode('png')
+      return quantizePng && q !== undefined ? await compressPng(buf, q) : buf
+    }
     case 'jpeg':
       return flatten(canvas).encode('jpeg', q ?? 82)
     case 'webp':
@@ -223,8 +286,20 @@ export async function transform(input: string, op: ImageOp): Promise<{ buffer: B
     ctx.drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh)
   }
 
+  const rot = (((op.rotate ?? 0) % 360) + 360) % 360
+  if (rot || op.flipH || op.flipV) {
+    const side = rot === 90 || rot === 270
+    const turned = createCanvas(side ? out.height : out.width, side ? out.width : out.height)
+    const ctx = turned.getContext('2d')
+    ctx.translate(turned.width / 2, turned.height / 2)
+    ctx.rotate((rot * Math.PI) / 180)
+    ctx.scale(op.flipH ? -1 : 1, op.flipV ? -1 : 1)
+    ctx.drawImage(out, -out.width / 2, -out.height / 2)
+    out = turned
+  }
+
   // stripMetadata is implicitly always true: we re-encode from raw pixels, nothing survives.
-  const buffer = await encodeTo(out, target, op.quality)
+  const buffer = await encodeTo(out, target, op.quality, op.quantizePng)
   return { buffer, width: out.width, height: out.height }
 }
 

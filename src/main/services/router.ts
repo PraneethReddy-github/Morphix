@@ -21,6 +21,8 @@ import * as docs from './docs'
 
 export interface RunCtx {
   jobId: string
+  /** Temp subdirectory owned by this run (jobDir(runId)). */
+  runId: string
   signal: AbortSignal
   settings: Settings
   onProgress: (p: number) => void
@@ -69,7 +71,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
     case 'pdf.merge': {
       const bytes = await pdf.merge(job.inputs.map((f) => f.path), o.stripMetadata)
       const pages = await render.pageCount(bytes)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'merged'), bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'merged'), bytes)
       const inSize = job.inputs.reduce((s, f) => s + f.size, 0)
       const inPages = job.inputs.reduce((s, f) => s + (f.meta.pages ?? 0), 0)
       return {
@@ -90,7 +92,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
           part.pages.length === 1
             ? `p${padPage(part.pages[0], total)}`
             : `p${part.pages[0]}-${part.pages[part.pages.length - 1]}`
-        const a = await write(ctx.jobId, sanitize(`${stem}_${label}.pdf`), part.bytes)
+        const a = await write(ctx.runId, sanitize(`${stem}_${label}.pdf`), part.bytes)
         artifacts.push({ ...a, meta: { ...a.meta, pages: part.pages.length } })
       }
       const out = artifacts.reduce((s, a) => s + a.size, 0)
@@ -105,7 +107,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
       const total = first.meta.pages ?? 0
       const bytes = await pdf.removePages(first.path, o.pages ?? [], o.stripMetadata)
       const pages = await render.pageCount(bytes)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf'), bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf'), bytes)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages } }],
         diff: `${total} pages → ${pages} pages · ${sizeDiff(first.size, art.size)}`,
@@ -117,7 +119,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
       const pages: number[] = o.pages ?? []
       const bytes = await pdf.extractPages(first.path, pages, o.stripMetadata)
       const art = await write(
-        ctx.jobId,
+        ctx.runId,
         sanitize(`${basename(first.name)}_p${formatRanges(pages).replace(/,/g, ',')}.pdf`),
         bytes
       )
@@ -130,7 +132,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
 
     case 'pdf.rotate': {
       const bytes = await pdf.rotate(first.path, o.rotations ?? {}, o.stripMetadata)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'rotated'), bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'rotated'), bytes)
       const n = Object.keys(o.rotations ?? {}).length
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: first.meta.pages } }],
@@ -141,7 +143,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
 
     case 'pdf.reorder': {
       const bytes = await pdf.reorder(first.path, o.order ?? [], o.stripMetadata)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'reordered'), bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'reordered'), bytes)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: (o.order ?? []).length } }],
         diff: `${first.meta.pages ?? '?'} pages reordered · ${sizeDiff(first.size, art.size)}`,
@@ -151,7 +153,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
 
     case 'pdf.compress': {
       const r = await pdf.compress(first.path, o.preset ?? 'ebook', ctx)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'compressed'), r.bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'compressed'), r.bytes)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: first.meta.pages } }],
         diff: `${sizeDiff(first.size, art.size)} (${percentDelta(first.size, art.size)})`,
@@ -160,9 +162,25 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
       }
     }
 
+    case 'pdf.edit': {
+      const items = Array.isArray(o.items) ? o.items : []
+      if (!items.length) throw new Error('Nothing to apply — add text, images or boxes first')
+      const r = await pdf.edit(first.path, items, { flatten: o.flatten, stripMetadata: o.stripMetadata })
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'edited'), r.bytes)
+      const pages = new Set(items.map((i: { page: number }) => i.page)).size
+      return {
+        artifacts: [{ ...art, meta: { ...art.meta, pages: first.meta.pages } }],
+        diff: `${items.length} edit${items.length > 1 ? 's' : ''} on ${pages} page${pages > 1 ? 's' : ''} · ${sizeDiff(first.size, art.size)}`,
+        note: r.flattened.length
+          ? `${r.flattened.length} page${r.flattened.length === 1 ? '' : 's'} exported as images`
+          : undefined,
+        elapsedMs: 0
+      }
+    }
+
     case 'pdf.watermark': {
       const bytes = await pdf.watermark(first.path, { mode: 'text', ...o }, ctx.jobId)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'watermarked'), bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'watermarked'), bytes)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: first.meta.pages } }],
         diff: `${first.meta.pages ?? '?'} pages watermarked · ${sizeDiff(first.size, art.size)}`,
@@ -172,7 +190,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
 
     case 'pdf.pageNumbers': {
       const bytes = await pdf.pageNumbers(first.path, o)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'numbered'), bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'numbered'), bytes)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: first.meta.pages } }],
         diff: `${first.meta.pages ?? '?'} pages numbered · ${sizeDiff(first.size, art.size)}`,
@@ -182,7 +200,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
 
     case 'pdf.protect': {
       const r = await pdf.protect(first.path, o, ctx)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'protected'), r.bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'protected'), r.bytes)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: first.meta.pages, encrypted: true } }],
         diff: `${first.meta.pages ?? '?'} pages · encrypted · ${sizeDiff(first.size, art.size)}`,
@@ -193,7 +211,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
 
     case 'pdf.unlock': {
       const r = await pdf.unlock(first.path, o.password ?? '', ctx)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf', 'unlocked'), r.bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf', 'unlocked'), r.bytes)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: first.meta.pages, encrypted: false } }],
         diff: `Password removed · ${sizeDiff(first.size, art.size)}`,
@@ -207,7 +225,7 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
 
     case 'pdf.fromImages': {
       const bytes = await pdf.fromImages(job.inputs.map((f) => f.path), o)
-      const art = await write(ctx.jobId, outName(job, first, 'pdf'), bytes)
+      const art = await write(ctx.runId, outName(job, first, 'pdf'), bytes)
       const inSize = job.inputs.reduce((s, f) => s + f.size, 0)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, pages: job.inputs.length } }],
@@ -221,12 +239,13 @@ export async function runJob(job: Job, ctx: RunCtx): Promise<JobResult> {
     case 'image.crop':
     case 'image.compress':
     case 'image.convert':
+    case 'image.rotate':
       return imageOp(job, ctx)
 
     case 'image.ico': {
       const sizes: number[] = o.sizes?.length ? o.sizes : [16, 32, 48, 64, 128, 256]
       const buf = await image.encodeIco(first.path, sizes)
-      const art = await write(ctx.jobId, outName(job, first, 'ico'), buf)
+      const art = await write(ctx.runId, outName(job, first, 'ico'), buf)
       return {
         artifacts: [{ ...art, meta: { ...art.meta, format: 'ICO' } }],
         diff: `${first.meta.width}×${first.meta.height} → ICO · ${sizes.join('/')} px · ${sizeDiff(first.size, art.size)}`,
@@ -259,7 +278,7 @@ async function convert(job: Job, ctx: RunCtx): Promise<JobResult> {
   if (srcKind === 'pdf' && dstKind === 'image') return pdfToImages(job, ctx)
   if (srcKind === 'image' && target === 'pdf') {
     const bytes = await pdf.fromImages([first.path], job.options)
-    const art = await write(ctx.jobId, outName(job, first, 'pdf'), bytes)
+    const art = await write(ctx.runId, outName(job, first, 'pdf'), bytes)
     return {
       artifacts: [{ ...art, meta: { ...art.meta, pages: 1 } }],
       diff: `${first.ext.toUpperCase()} → PDF · 1 page · ${sizeDiff(first.size, art.size)}`,
@@ -276,8 +295,18 @@ async function convert(job: Job, ctx: RunCtx): Promise<JobResult> {
   // via PDF and rasterize every page with pdfjs. That's what "PNG per slide" means.
   if (dstKind === 'image') return docToImages(job, ctx)
 
+  if (first.ext === 'pdf' && job.options.target === 'txt') return pdfToText(job, ctx)
+
   // Everything else is a document conversion.
   return docConvert(job, ctx)
+}
+
+async function pdfToText(job: Job, ctx: RunCtx): Promise<JobResult> {
+  const first = job.inputs[0]
+  const text = await render.extractText(first.path)
+  if (!text.trim()) throw new Error('This PDF has no text layer (scanned pages need OCR)')
+  const art = await write(ctx.runId, outName(job, first, 'txt'), Buffer.from(text, 'utf8'))
+  return { artifacts: [art], diff: `PDF → TXT · ${sizeDiff(first.size, art.size)}`, elapsedMs: 0 }
 }
 
 async function docToImages(job: Job, ctx: RunCtx): Promise<JobResult> {
@@ -287,7 +316,7 @@ async function docToImages(job: Job, ctx: RunCtx): Promise<JobResult> {
   const dpi: number = o.dpi ?? 150
   const stem = basename(first.name)
 
-  const pdfPath = await docs.convert(first.path, 'pdf', jobDir(ctx.jobId), ctx)
+  const pdfPath = await docs.convert(first.path, 'pdf', jobDir(ctx.runId), ctx)
   ctx.onProgress(0.5)
 
   const imgs = await render.toImages(pdfPath, {
@@ -301,7 +330,7 @@ async function docToImages(job: Job, ctx: RunCtx): Promise<JobResult> {
 
   const artifacts: Artifact[] = []
   for (const img of imgs) {
-    const a = await write(ctx.jobId, `${stem}_p${padPage(img.page, imgs.length)}.${format}`, img.buffer, stem)
+    const a = await write(ctx.runId, `${stem}_p${padPage(img.page, imgs.length)}.${format}`, img.buffer, stem)
     artifacts.push({ ...a, meta: { ...a.meta, width: img.width, height: img.height } })
   }
   const out = artifacts.reduce((s, a) => s + a.size, 0)
@@ -320,13 +349,18 @@ async function imageOp(job: Job, ctx: RunCtx): Promise<JobResult> {
   const r = await image.transform(first.path, {
     target,
     quality: o.quality,
+    // Palette quantization is lossy: only when the user explicitly asked to compress.
+    quantizePng: job.tool === 'image.compress',
     resize: o.resize,
     crop: o.crop,
     scale: o.scale,
+    rotate: job.tool === 'image.rotate' ? o.rotate : undefined,
+    flipH: job.tool === 'image.rotate' ? o.flipH : undefined,
+    flipV: job.tool === 'image.rotate' ? o.flipV : undefined,
     stripMetadata: o.stripMetadata
   })
   ctx.onProgress(0.9)
-  const art = await write(ctx.jobId, outName(job, first, target, toolToken(job.tool)), r.buffer)
+  const art = await write(ctx.runId, outName(job, first, target, toolToken(job.tool)), r.buffer)
   const dims =
     first.meta.width && (first.meta.width !== r.width || first.meta.height !== r.height)
       ? `${first.meta.width}×${first.meta.height} → ${r.width}×${r.height} · `
@@ -345,7 +379,8 @@ function toolToken(tool: string): string | undefined {
     'image.resize': 'resized',
     'image.crop': 'cropped',
     'image.compress': 'compressed',
-    'image.convert': 'converted'
+    'image.convert': 'converted',
+    'image.rotate': 'rotated'
   }
   return m[tool]
 }
@@ -370,7 +405,7 @@ async function pdfToImages(job: Job, ctx: RunCtx): Promise<JobResult> {
   const total = first.meta.pages ?? imgs.length
   const artifacts: Artifact[] = []
   for (const img of imgs) {
-    const a = await write(ctx.jobId, `${stem}_p${padPage(img.page, total)}.${format}`, img.buffer, stem)
+    const a = await write(ctx.runId, `${stem}_p${padPage(img.page, total)}.${format}`, img.buffer, stem)
     artifacts.push({ ...a, meta: { ...a.meta, width: img.width, height: img.height } })
   }
   const out = artifacts.reduce((s, a) => s + a.size, 0)
@@ -385,9 +420,9 @@ async function pdfToImages(job: Job, ctx: RunCtx): Promise<JobResult> {
 async function docConvert(job: Job, ctx: RunCtx): Promise<JobResult> {
   const first = job.inputs[0]
   const target: string = job.options.target
-  const outPath = await docs.convert(first.path, target, jobDir(ctx.jobId), ctx)
+  const outPath = await docs.convert(first.path, target, jobDir(ctx.runId), ctx)
   const desired = outName(job, first, target)
-  const finalPath = path.join(jobDir(ctx.jobId), desired)
+  const finalPath = path.join(jobDir(ctx.runId), desired)
   if (outPath !== finalPath) await fsp.rename(outPath, finalPath)
 
   const art = await statArtifact(finalPath, desired)

@@ -153,8 +153,12 @@ export async function locateLibreOffice(p: string): Promise<EngineStatus> {
 }
 
 /** LibreOffice needs a private profile so parallel conversions don't collide. */
+export function loProfileDir(jobId: string): string {
+  return path.join(os.tmpdir(), `morphix-lo-${jobId.replace(/[\\/]/g, '-')}`)
+}
+
 export function loProfileArg(jobId: string): string {
-  const dir = path.join(os.tmpdir(), `morphix-lo-${jobId}`)
+  const dir = loProfileDir(jobId)
   const url = process.platform === 'win32' ? `file:///${dir.replace(/\\/g, '/')}` : `file://${dir}`
   return `-env:UserInstallation=${url}`
 }

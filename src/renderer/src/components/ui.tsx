@@ -114,6 +114,7 @@ export function Slider({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
+        style={{ '--pct': `${((value - min) / (max - min)) * 100}%` } as React.CSSProperties}
       />
     </div>
   )

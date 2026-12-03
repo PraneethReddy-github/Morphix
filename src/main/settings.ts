@@ -44,7 +44,10 @@ export function setSettings(patch: Partial<Settings>): Settings {
   cache = { ...getSettings(), ...patch }
   try {
     fs.mkdirSync(path.dirname(file()), { recursive: true })
-    fs.writeFileSync(file(), JSON.stringify(cache, null, 2))
+    // tmp + rename: a crash mid-write can't leave a truncated settings.json behind.
+    const tmp = `${file()}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(cache, null, 2))
+    fs.renameSync(tmp, file())
   } catch {
     // Read-only userData is survivable — settings just won't persist.
   }

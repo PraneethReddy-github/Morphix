@@ -8,6 +8,33 @@ import * as pdf from './pdf'
 import * as media from './media'
 import * as docs from './docs'
 
+const MAX_FROM_FOLDER = 500
+
+/** Dropped folders expand to the supported files inside them (hidden files and deep trees skipped). */
+export async function expandPaths(paths: string[]): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (p: string, depth: number): Promise<void> => {
+    if (out.length >= MAX_FROM_FOLDER) return
+    let st
+    try {
+      st = await fsp.stat(p)
+    } catch {
+      out.push(p) // let the probe report it
+      return
+    }
+    if (!st.isDirectory()) {
+      // Top-level picks are kept even if unsupported, so the user hears why; folder contents are filtered.
+      if (depth === 0 || kindOf(path.extname(p).slice(1).toLowerCase()) !== 'unknown') out.push(p)
+      return
+    }
+    if (depth > 3) return
+    const entries = (await fsp.readdir(p)).filter((n) => !n.startsWith('.')).sort()
+    for (const n of entries) await walk(path.join(p, n), depth + 1)
+  }
+  for (const p of paths) await walk(p, 0)
+  return out
+}
+
 /**
  * Probe on add, so a corrupt file is flagged before the user wastes time configuring it.
  * Per-kind probes never throw — an empty FileMeta means "couldn't read it".
@@ -37,7 +64,8 @@ export async function probeFile(file: string): Promise<FileRef> {
       break
     case 'pdf':
       meta = await pdf.probe(file)
-      if (!(meta as any).pages) ref.warning = 'Could not read this PDF — it may be corrupt or encrypted'
+      if ((meta as any).encrypted) ref.warning = 'Password-protected — use Unlock before editing'
+      else if (!(meta as any).pages) ref.warning = 'Could not read this PDF — it may be corrupt'
       break
     case 'video':
     case 'audio':

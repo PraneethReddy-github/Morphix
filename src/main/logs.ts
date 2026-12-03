@@ -25,3 +25,7 @@ export function logCommand(bin: string, args: string[], jobId?: string): void {
 export function getLogs(): LogEntry[] {
   return buffer
 }
+
+export function clearLogs(): void {
+  buffer.length = 0
+}

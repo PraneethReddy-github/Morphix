@@ -26,20 +26,11 @@ export function StatusBar(): JSX.Element {
 
   return (
     <footer className="h-[22px] shrink-0 bg-panel border-t border-line flex items-center text-xs">
-      <div className="px-3 text-muted mono truncate">{left.length ? left.join(' · ') : 'Idle'}</div>
+      <div className="px-3 text-muted mono truncate">{left.length ? left.join(' · ') : 'Ready'}</div>
 
       <div className="flex-1" />
 
       <div className="px-3 flex items-center gap-3 text-muted">
-        <span className={cx(!ff && 'text-warn')} title={engines?.ffmpeg.version ? `ffmpeg ${engines.ffmpeg.version}` : ''}>
-          ffmpeg {ff ? '✓' : '✗'}
-        </span>
-        <span
-          className={cx(!lo && 'text-warn')}
-          title={engines?.libreoffice.path ?? 'LibreOffice not found — document conversions are disabled'}
-        >
-          LibreOffice {lo ? '✓' : '✗'}
-        </span>
       </div>
 
       <button

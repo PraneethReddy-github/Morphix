@@ -90,7 +90,7 @@ export function FileList({
               {reorderable && <GripVertical size={13} className="text-muted shrink-0 cursor-grab" />}
               <Icon size={14} className="text-muted shrink-0" />
 
-              <span className="truncate flex-1 min-w-0" title={f.path}>
+              <span className="truncate flex-1 min-w-[48px]" title={f.path}>
                 {f.name}
               </span>
 
@@ -100,7 +100,7 @@ export function FileList({
                 </span>
               )}
 
-              <span className="mono text-xs text-muted shrink-0 w-[62px] text-right">{formatBytes(f.size)}</span>
+              <span className="mono text-xs text-muted shrink-0 text-right">{formatBytes(f.size)}</span>
               <span className="badge shrink-0">{f.ext}</span>
 
               {children?.(f, own)}
@@ -136,9 +136,9 @@ export function FileList({
 
 /** Flat status badge + mono percentage, exactly like a VS Code task. */
 function Status({ job, onRetry }: { job?: Job; onRetry: () => void }): JSX.Element {
-  if (!job) return <span className="w-[104px] shrink-0" />
+  if (!job || job.stage === 'idle') return <></>
 
-  const box = 'w-[104px] shrink-0 text-xs text-right mono'
+  const box = 'max-w-[104px] shrink-0 text-xs text-right mono'
 
   switch (job.stage) {
     case 'queued':

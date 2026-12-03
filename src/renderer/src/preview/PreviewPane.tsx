@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Info } from 'lucide-react'
 import type { Artifact, FileMeta, FileRef } from '@shared/types'
 import { kindOf } from '@shared/formats'
 import { extname, formatBytes, formatDuration } from '@shared/naming'
@@ -6,6 +6,7 @@ import { useStore } from '../store'
 import { Button, cx } from '../components/ui'
 import { AudioView, DocView, ImageView, PdfView, TextView, UnknownView, VideoView } from './viewers'
 import { PageGrid } from './PageGrid'
+import { PdfEditor } from './PdfEditor'
 
 /**
  * The pane the whole product is built around: Original ↔ Result, with a factual
@@ -81,7 +82,7 @@ export function PreviewPane(): JSX.Element {
         {showing === 'result' && artifact ? (
           <ResultView artifact={artifact} original={file} tool={tool} count={result!.artifacts.length} />
         ) : (
-          <OriginalView file={file} />
+          <OriginalView file={file} tool={tool} jobId={jobId} />
         )}
       </div>
 
@@ -94,7 +95,7 @@ export function PreviewPane(): JSX.Element {
   )
 }
 
-function OriginalView({ file }: { file: FileRef }): JSX.Element {
+function OriginalView({ file, tool, jobId }: { file: FileRef; tool: string; jobId: string | null }): JSX.Element {
   switch (file.kind) {
     case 'image':
       return <ImageView path={file.path} />
@@ -105,6 +106,8 @@ function OriginalView({ file }: { file: FileRef }): JSX.Element {
           <div className="text-sm">Password-protected</div>
           <div className="text-xs text-muted">Use PDF Tools → Unlock to open it.</div>
         </div>
+      ) : tool === 'pdf.edit' && jobId ? (
+        <PdfEditor file={file} jobId={jobId} />
       ) : (
         <PdfView path={file.path} />
       )
@@ -166,7 +169,14 @@ function ResultView({
         </div>
       )
     case 'pdf':
-      return <PdfView path={artifact.tempPath} />
+      return artifact.meta.encrypted ? (
+        <div className="h-full grid place-content-center text-center gap-1 px-6">
+          <div className="text-sm">Password-protected</div>
+          <div className="text-xs text-muted">The protected PDF is ready to save. It opens only with the password.</div>
+        </div>
+      ) : (
+        <PdfView path={artifact.tempPath} />
+      )
     case 'video':
       return <VideoView path={artifact.tempPath} />
     case 'audio':
@@ -183,11 +193,13 @@ function ResultView({
   }
 }
 
+import { useState } from 'react'
+
 /** Label/value rows under every preview. Muted label, primary value, mono numbers. */
 function MetaBlock({ meta, name, size }: { meta: FileMeta; name: string; size: number }): JSX.Element {
+  const [open, setOpen] = useState(false)
+
   const rows: [string, string][] = [
-    ['Name', name],
-    ['Size', formatBytes(size)],
     ['Format', meta.format ?? '—']
   ]
   if (meta.width) rows.push(['Dimensions', `${meta.width} × ${meta.height}`])
@@ -204,17 +216,34 @@ function MetaBlock({ meta, name, size }: { meta: FileMeta; name: string; size: n
   if (meta.modified) rows.push(['Modified', new Date(meta.modified).toLocaleString()])
 
   return (
-    <div className="shrink-0 border-t border-line max-h-[180px] overflow-y-auto">
-      <table className="w-full text-xs">
-        <tbody>
-          {rows.map(([k, v]) => (
-            <tr key={k} className="align-top">
-              <td className="text-muted py-0.5 pl-3 pr-2 w-[84px] whitespace-nowrap">{k}</td>
-              <td className="py-0.5 pr-3 mono break-all select-text">{v}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="shrink-0 border-t border-line flex flex-col bg-panel">
+      {/* Always visible header */}
+      <div
+        className="flex items-center px-3 h-8 cursor-pointer hover:bg-hover select-none"
+        onClick={() => setOpen(!open)}
+      >
+        <span className="text-xs truncate flex-1">{name}</span>
+        <span className="mono text-xs text-muted pr-3 shrink-0">{formatBytes(size)}</span>
+        <Button variant="icon" className={cx("transition-colors", open ? "text-accent" : "text-muted")}>
+          <Info size={14} />
+        </Button>
+      </div>
+
+      {/* Expanded properties */}
+      {open && rows.length > 0 && (
+        <div className="max-h-[180px] overflow-y-auto pb-2">
+          <table className="w-full text-xs">
+            <tbody>
+              {rows.map(([k, v]) => (
+                <tr key={k} className="align-top">
+                  <td className="text-muted py-0.5 pl-3 pr-2 w-[84px] whitespace-nowrap">{k}</td>
+                  <td className="py-0.5 pr-3 mono break-all select-text">{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

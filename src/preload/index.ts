@@ -8,6 +8,7 @@ import type {
   LogEntry,
   ProgressEvent,
   RenderedPage,
+  TextRun,
   SaveOutcome,
   SaveRequest,
   Settings
@@ -32,7 +33,10 @@ const api = {
     docxHtml: (p: string): Promise<string> => ipcRenderer.invoke(IPC.docxHtml, p),
     /** Electron ≥32: the only supported way to get a dropped file's real path. */
     pathForFile: (f: File): string => webUtils.getPathForFile(f),
-    allow: (paths: string[]): Promise<void> => ipcRenderer.invoke('protocol:allow', paths)
+    allow: (paths: string[]): Promise<void> => ipcRenderer.invoke('protocol:allow', paths),
+    /** Files handed to Morphix by the OS: "Open with", a second launch, macOS open-file. */
+    takePending: (): Promise<string[]> => ipcRenderer.invoke(IPC.takePending),
+    onOpenRequest: (cb: (paths: string[]) => void): (() => void) => on(IPC.openRequest, cb)
   },
 
   pdf: {
@@ -42,7 +46,10 @@ const api = {
       opts?: { width?: number; scale?: number; password?: string }
     ): Promise<RenderedPage> => ipcRenderer.invoke(IPC.pdfRender, src, page, opts),
     thumbs: (src: string, opts?: { pages?: number[]; width?: number; password?: string }): Promise<RenderedPage[]> =>
-      ipcRenderer.invoke(IPC.pdfThumbs, src, opts)
+      ipcRenderer.invoke(IPC.pdfThumbs, src, opts),
+    /** Existing text runs on one page, for the editor's "Edit text" mode. */
+    count: (src: string, password?: string): Promise<number> => ipcRenderer.invoke(IPC.pdfCount, src, password),
+    text: (src: string, page: number): Promise<TextRun[]> => ipcRenderer.invoke(IPC.pdfText, src, page)
   },
 
   jobs: {
@@ -65,6 +72,7 @@ const api = {
 
   logs: {
     get: (): Promise<LogEntry[]> => ipcRenderer.invoke(IPC.logs),
+    clear: (): Promise<void> => ipcRenderer.invoke(IPC.logsClear),
     onAppend: (cb: (e: LogEntry) => void): (() => void) => on(IPC.logAppend, cb)
   },
 

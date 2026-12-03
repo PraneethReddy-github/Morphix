@@ -1,9 +1,13 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import os from 'node:os'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib'
 import type { PDFFont, PDFImage, PDFPage } from 'pdf-lib'
-import type { FileMeta } from '@shared/types'
+import type { EditItem, FileMeta } from '@shared/types'
+import { createCanvas, type Canvas } from '@napi-rs/canvas'
+import { rasterPages } from './pdfrender'
 import { gsPath, qpdfPath } from '../engines'
 import { logCommand, logInfo, logWarn } from '../logs'
 import { jobDir } from '../temp'
@@ -45,10 +49,63 @@ type Grid9 =
 
 // ───────────────────────────── in-memory core ─────────────────────────────
 
+const pExecFile = promisify(execFile)
+
+/** Decrypted copies of owner-password-only PDFs, keyed by path+mtime+size so an edited file is re-read. */
+const decrypted = new Map<string, Buffer>()
+const DECRYPT_CACHE_MAX = 8
+
 const read = (p: string): Promise<Buffer> => fsp.readFile(p)
 
+async function getUnencryptedBuffer(p: string): Promise<Buffer> {
+  const st = await fsp.stat(p)
+  const key = `${p}|${st.mtimeMs}|${st.size}`
+  const hit = decrypted.get(key)
+  if (hit) return hit
+
+  const buf = await read(p)
+  const remember = (b: Buffer): Buffer => {
+    if (decrypted.size >= DECRYPT_CACHE_MAX) decrypted.delete(decrypted.keys().next().value!)
+    decrypted.set(key, b)
+    return b
+  }
+  const doc = await PDFDocument.load(buf, { ignoreEncryption: true })
+  if (!doc.isEncrypted) return buf
+
+  // Owner-password-only PDFs open without a password: strip the encryption so pdf-lib can edit them.
+  const qpdf = qpdfPath()
+  const gs = gsPath()
+  const tmp = path.join(os.tmpdir(), `morphix-dec-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`)
+  try {
+    if (qpdf) {
+      await pExecFile(qpdf, ['--password=', '--decrypt', p, tmp])
+    } else if (gs) {
+      const { stdout, stderr } = await pExecFile(gs, [
+        '-q', '-dNOPAUSE', '-dBATCH', '-dSAFER', '-sPDFPassword=', '-sDEVICE=pdfwrite', `-sOutputFile=${tmp}`, p
+      ])
+      const out = stdout + stderr
+      if (/invalidpassword|requires a password|Error/.test(out)) throw new Error('User password required')
+    } else {
+      return buf
+    }
+    const decBuf = await read(tmp)
+    const testDoc = await PDFDocument.load(decBuf, { ignoreEncryption: true })
+    if (testDoc.isEncrypted) throw new Error('Still encrypted')
+    return remember(decBuf)
+  } catch {
+    // Needs a user password (or no engine could decrypt): callers fall back to the raw bytes.
+    return buf
+  } finally {
+    await fsp.unlink(tmp).catch(() => {})
+  }
+}
+
 async function open(p: string): Promise<PDFDocument> {
-  return PDFDocument.load(await read(p), { ignoreEncryption: true })
+  const buf = await getUnencryptedBuffer(p)
+  const doc = await PDFDocument.load(buf, { ignoreEncryption: true })
+  // pdf-lib can't decrypt: editing would copy still-encrypted streams into an unreadable file.
+  if (doc.isEncrypted) throw new Error(`${path.basename(p)} is password-protected — remove the password with Unlock first`)
+  return doc
 }
 
 interface Meta {
@@ -62,16 +119,19 @@ interface Meta {
   modified?: Date
 }
 
-const grab = (d: PDFDocument): Meta => ({
-  title: d.getTitle(),
-  author: d.getAuthor(),
-  subject: d.getSubject(),
-  keywords: d.getKeywords(),
-  creator: d.getCreator(),
-  producer: d.getProducer(),
-  created: d.getCreationDate(),
-  modified: d.getModificationDate()
-})
+const grab = (d: PDFDocument): Meta => {
+  const meta: Meta = {
+    title: d.getTitle(),
+    author: d.getAuthor(),
+    subject: d.getSubject(),
+    keywords: d.getKeywords(),
+    creator: d.getCreator(),
+    producer: d.getProducer(),
+  }
+  try { meta.created = d.getCreationDate() } catch {}
+  try { meta.modified = d.getModificationDate() } catch {}
+  return meta
+}
 
 /**
  * pdf-lib drops all document info when pages are copied into a fresh doc, and stamps its own
@@ -114,9 +174,11 @@ const toIdx = (pages: number[], total: number): number[] =>
 
 export async function probe(file: string): Promise<FileMeta> {
   try {
-    const doc = await PDFDocument.load(await read(file), { ignoreEncryption: true })
-    const created = doc.getCreationDate()
-    const modified = doc.getModificationDate()
+    const buf = await getUnencryptedBuffer(file)
+    const doc = await PDFDocument.load(buf, { ignoreEncryption: true })
+    let created, modified
+    try { created = doc.getCreationDate() } catch {}
+    try { modified = doc.getModificationDate() } catch {}
     return {
       format: 'PDF',
       mime: 'application/pdf',
@@ -362,7 +424,7 @@ function run(bin: string, args: string[], ctx: RunCtx): Promise<string> {
   })
 }
 
-const scratch = (ctx: RunCtx, name: string): string => path.join(jobDir(ctx.jobId), name)
+const scratch = (ctx: RunCtx, name: string): string => path.join(jobDir(ctx.runId), name)
 
 // ───────────────────────────── compress ─────────────────────────────
 
@@ -485,4 +547,162 @@ export async function unlock(file: string, password: string, ctx: RunCtx): Promi
     if (BAD_PW.test(text)) throw new Error('Incorrect password')
     throw e
   }
+}
+
+// ───────────────────────────── editor ─────────────────────────────
+
+/** Raster resolution for flattened pages: 2 = 144 dpi. */
+const FLATTEN_SCALE = 2
+
+const FONTS = {
+  sans: [StandardFonts.Helvetica, StandardFonts.HelveticaBold],
+  serif: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold],
+  mono: [StandardFonts.Courier, StandardFonts.CourierBold]
+} as const
+
+/** Maps display-space fractions (rotation applied, top-left origin) to PDF user space. */
+function displayFrame(page: PDFPage): { W: number; H: number; rot: number; at: (fx: number, fy: number) => [number, number] } {
+  const box = page.getCropBox()
+  const rot = (((page.getRotation().angle % 360) + 360) % 360) as 0 | 90 | 180 | 270
+  const { x: x0, y: y0, width: w, height: h } = box
+  const at = (fx: number, fy: number): [number, number] => {
+    switch (rot) {
+      case 90:
+        return [x0 + fy * w, y0 + fx * h]
+      case 180:
+        return [x0 + (1 - fx) * w, y0 + fy * h]
+      case 270:
+        return [x0 + (1 - fy) * w, y0 + (1 - fx) * h]
+      default:
+        return [x0 + fx * w, y0 + (1 - fy) * h]
+    }
+  }
+  const sideways = rot === 90 || rot === 270
+  return { W: sideways ? h : w, H: sideways ? w : h, rot, at }
+}
+
+/** Pixelate-then-smooth for visual blur. Use Redact for sensitive information. */
+function blurRegion(canvas: Canvas, x: number, y: number, w: number, h: number): void {
+  if (w < 1 || h < 1) return
+  const ctx = canvas.getContext('2d')
+  const k = Math.max(4, Math.round(Math.min(w, h) / 6))
+  const small = createCanvas(Math.max(1, Math.round(w / k)), Math.max(1, Math.round(h / k)))
+  const sctx = small.getContext('2d')
+  sctx.imageSmoothingEnabled = true
+  sctx.drawImage(canvas, x, y, w, h, 0, 0, small.width, small.height)
+  ctx.save()
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(small, 0, 0, small.width, small.height, x, y, w, h)
+  ctx.restore()
+}
+
+async function embedDataUrl(doc: PDFDocument, src: string): Promise<PDFImage> {
+  const m = /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(src)
+  if (!m) throw new Error('Unsupported image in edit — use PNG or JPEG')
+  const bytes = Buffer.from(m[2], 'base64')
+  return m[1].toLowerCase() === 'png' ? doc.embedPng(bytes) : doc.embedJpg(bytes)
+}
+
+const COVER = new Set(['whiteout', 'blur', 'redact'])
+
+/**
+ * Apply editor overlays. A redacted export rebuilds the entire PDF from rendered pages so
+ * shared resources, annotations and hidden objects cannot carry original page data into it.
+ */
+export async function edit(
+  file: string,
+  items: EditItem[],
+  o: { flatten?: boolean; stripMetadata?: boolean } = {}
+): Promise<{ bytes: Uint8Array; flattened: number[] }> {
+  const source = await open(file)
+  const meta = grab(source)
+  const total = source.getPageCount()
+  const valid = items.filter((i) => Number.isInteger(i.page) && i.page >= 1 && i.page <= total)
+  const redacting = valid.some((i) => i.kind === 'redact')
+  const doc = redacting ? await PDFDocument.create() : source
+
+  const flatten = redacting
+    ? Array.from({ length: total }, (_, i) => i + 1)
+    : [...new Set(valid.filter((i) => i.kind === 'blur' || (o.flatten && COVER.has(i.kind))).map((i) => i.page))]
+        .sort((a, b) => a - b)
+
+  if (flatten.length) {
+    await rasterPages(file, flatten, FLATTEN_SCALE, async (n, canvas) => {
+      const ctx = canvas.getContext('2d')
+      const [cw, ch] = [canvas.width, canvas.height]
+      for (const it of valid) {
+        if (it.page !== n || !COVER.has(it.kind)) continue
+        const [x, y, w, h] = [it.x * cw, it.y * ch, it.w * cw, it.h * ch]
+        if (it.kind === 'blur') blurRegion(canvas, Math.round(x), Math.round(y), Math.round(w), Math.round(h))
+        else {
+          ctx.fillStyle = it.kind === 'redact' ? '#000000' : '#ffffff'
+          ctx.fillRect(x, y, w, h)
+        }
+      }
+      const img = await doc.embedJpg(canvas.encodeSync('jpeg', 90))
+      const original = source.getPage(n - 1)
+      const { W, H } = displayFrame(original)
+      const fresh = redacting ? doc.addPage([W, H]) : doc.insertPage(n - 1, [W, H])
+      fresh.drawImage(img, { x: 0, y: 0, width: W, height: H })
+      if (!redacting) {
+        doc.removePage(n) // the original now sits right after the fresh page
+        doc.context.assign(original.ref, fresh.node)
+      }
+    })
+  }
+
+  const fonts = new Map<string, PDFFont>()
+  const fontFor = async (it: EditItem): Promise<PDFFont> => {
+    const key = `${it.font ?? 'sans'}${it.bold ? 'b' : ''}`
+    if (!fonts.has(key)) fonts.set(key, await doc.embedFont(FONTS[it.font ?? 'sans'][it.bold ? 1 : 0]))
+    return fonts.get(key)!
+  }
+
+  // Covers first, then content on top: "white out, then type over it" is the common edit.
+  const ordered = [...valid.filter((i) => COVER.has(i.kind)), ...valid.filter((i) => !COVER.has(i.kind))]
+  for (const it of ordered) {
+    if (COVER.has(it.kind) && flatten.includes(it.page)) continue // already burned in
+    const page = doc.getPage(it.page - 1)
+    const f = displayFrame(page)
+
+    if (it.kind === 'whiteout') {
+      const a = f.at(it.x, it.y)
+      const b = f.at(it.x + it.w, it.y + it.h)
+      page.drawRectangle({
+        x: Math.min(a[0], b[0]),
+        y: Math.min(a[1], b[1]),
+        width: Math.abs(b[0] - a[0]),
+        height: Math.abs(b[1] - a[1]),
+        color: rgb(1, 1, 1)
+      })
+    } else if (it.kind === 'image' && it.src) {
+      const img = await embedDataUrl(doc, it.src)
+      const [x, y] = f.at(it.x, it.y + it.h) // display bottom-left
+      page.drawImage(img, { x, y, width: it.w * f.W, height: it.h * f.H, rotate: degrees(f.rot) })
+    } else if (it.kind === 'text' && it.text) {
+      const font = await fontFor(it)
+      const size = (it.size ?? 0.02) * f.H
+      const lines = it.text.split(/\r?\n/)
+      for (let i = 0; i < lines.length; i++) {
+        if (!lines[i]) continue
+        try {
+          font.encodeText(lines[i])
+        } catch {
+          // shortcut: standard 14 fonts are WinAnsi only; embed a TTF via @pdf-lib/fontkit when non-Latin text is needed.
+          throw new Error(`"${lines[i].slice(0, 30)}" has characters the built-in PDF fonts can't encode (Latin text only)`)
+        }
+        // 0.95em ≈ the first baseline of a 1.2 line-height CSS box, which is how the editor shows it.
+        const fy = it.y + (size * (0.95 + i * 1.2)) / f.H
+        const [x, y] = f.at(it.x, fy)
+        page.drawText(lines[i], { x, y, size, font, color: hex(it.color, '#000000'), rotate: degrees(f.rot) })
+      }
+    }
+  }
+
+  if (flatten.length && !redacting) {
+    const indices = Array.from({ length: total }, (_, i) => i)
+    return { bytes: await pick(doc, indices, o.stripMetadata), flattened: flatten }
+  }
+  applyMeta(doc, meta, redacting || o.stripMetadata)
+  return { bytes: await doc.save(), flattened: flatten }
 }

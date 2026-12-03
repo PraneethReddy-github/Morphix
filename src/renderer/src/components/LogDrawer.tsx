@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { X } from 'lucide-react'
+import { X, Trash2 } from 'lucide-react'
 import { useStore } from '../store'
 import { Button, cx } from './ui'
 import { useVDrag } from '../hooks'
@@ -11,6 +11,7 @@ export function LogDrawer(): JSX.Element | null {
   const open = useStore((s) => s.logOpen)
   const logs = useStore((s) => s.logs)
   const toggle = useStore((s) => s.toggleLogs)
+  const clear = useStore((s) => s.clearLogs)
   const height = useStore((s) => s.settings?.logDrawerHeight ?? 200)
   const setSettings = useStore((s) => s.setSettings)
   const end = useRef<HTMLDivElement>(null)
@@ -35,6 +36,11 @@ export function LogDrawer(): JSX.Element | null {
       <div className="h-7 flex items-center px-3 border-b border-line shrink-0">
         <span className="text-xs uppercase tracking-wide text-muted">Logs</span>
         <div className="flex-1" />
+        {logs.length > 0 && (
+          <Button variant="icon" onClick={clear} aria-label="Clear logs">
+            <Trash2 size={14} />
+          </Button>
+        )}
         <Button variant="icon" onClick={toggle} aria-label="Close logs">
           <X size={14} />
         </Button>

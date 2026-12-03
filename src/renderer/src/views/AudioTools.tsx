@@ -33,8 +33,12 @@ export function AudioToolsView(): JSX.Element {
             <FileList reorderable={merge} />
           </div>
 
-          <div className="flex-1 min-h-0 flex">
-            <div className="flex-1 min-w-0 min-h-0">
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="shrink-0 p-3 border-b border-line overflow-y-auto max-h-[300px]">
+              <Options file={file} jobId={merge ? GROUP_ID : file.id} />
+            </div>
+
+            <div className="flex-1 min-h-0 relative">
               {tool === 'audio.trim' ? (
                 <AudioView
                   path={file.path}
@@ -45,10 +49,6 @@ export function AudioToolsView(): JSX.Element {
                 <AudioView path={file.path} />
               )}
             </div>
-
-            <aside className="w-[280px] shrink-0 border-l border-line overflow-y-auto p-3">
-              <Options file={file} jobId={merge ? GROUP_ID : file.id} />
-            </aside>
           </div>
 
           <ActionBar label="Render" />

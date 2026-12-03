@@ -19,6 +19,8 @@ export const IPC = {
   // pdf rendering (data URLs over IPC)
   pdfRender: 'pdf:render',
   pdfThumbs: 'pdf:thumbs',
+  pdfText: 'pdf:text',
+  pdfCount: 'pdf:count',
 
   // jobs
   jobRun: 'job:run',
@@ -33,6 +35,9 @@ export const IPC = {
   engines: 'engines:get',
   enginesLocate: 'engines:locate',
   logs: 'logs:get',
+  logsClear: 'logs:clear',
   logAppend: 'logs:append', // event
-  appInfo: 'app:info'
+  appInfo: 'app:info',
+  takePending: 'files:takePending',
+  openRequest: 'files:openRequest' // event: paths from the OS (Open with…, second launch)
 } as const

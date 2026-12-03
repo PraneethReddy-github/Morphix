@@ -1,7 +1,7 @@
 {
   "name": "morphix",
-  "version": "1.0.0",
-  "description": "Universal file converter and toolkit \u2014 documents, video, audio, images and PDFs",
+  "version": "1.2.0",
+  "description": "Universal file converter and toolkit — documents, video, audio, images and PDFs",
   "main": "./out/main/index.js",
   "author": "Morphix",
   "license": "MIT",
@@ -15,6 +15,9 @@
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@napi-rs/canvas": "^1.0.2",
     "electron-updater": "^6.8.11",
     "ffmpeg-static": "^5.2.0",
@@ -22,6 +25,7 @@
     "mammoth": "^1.12.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.1.200",
+    "pngquant-bin": "^9.0.0",
     "utif2": "^4.1.0"
   },
   "devDependencies": {
