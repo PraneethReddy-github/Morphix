@@ -47,5 +47,7 @@ deb:
     - libxtst6
     - xdg-utils
 
-# Fully offline: never publish, never check for updates.
-publish: null
+publish:
+  provider: github
+  owner: PraneethReddy-github
+  repo: Morphix

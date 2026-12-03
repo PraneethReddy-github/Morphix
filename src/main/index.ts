@@ -8,8 +8,8 @@ import { registerProtocol, registerSchemePrivileges, allowPath } from './protoco
 import { clearSessionSync, initTemp } from './temp'
 import { logInfo } from './logs'
 import { syncTray } from './tray'
+import { checkForUpdates } from './updates'
 
-// Fully offline: no telemetry, no update pings, no font CDNs.
 app.commandLine.appendSwitch('disable-features', 'OutOfBlinkCors')
 
 registerSchemePrivileges()
@@ -75,6 +75,7 @@ app.whenReady().then(async () => {
   createWindow()
   syncTray(getSettings().minimizeToTray)
   logInfo(`Morphix ${app.getVersion()} ready · ${process.platform}`)
+  if (win) void checkForUpdates(win)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

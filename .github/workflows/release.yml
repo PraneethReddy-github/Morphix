@@ -1,0 +1,85 @@
+name: Release
+run-name: ${{ github.event_name == 'push' && github.ref_name || 'Test build' }}
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: win
+            runner: windows-2022
+            files: |
+              release/*.exe
+              release/*.exe.blockmap
+              release/latest.yml
+          - platform: linux
+            runner: ubuntu-latest
+            files: |
+              release/*.AppImage
+              release/*.deb
+              release/latest-linux.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check tag version
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME must match package.json version v$version"
+            exit 1
+          fi
+
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+
+      - run: npm ci
+      - run: npm run build:${{ matrix.platform }} -- --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: morphix-${{ matrix.platform }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/*.exe
+            release-assets/*.exe.blockmap
+            release-assets/latest.yml
+            release-assets/*.AppImage
+            release-assets/*.deb
+            release-assets/latest-linux.yml

@@ -118,7 +118,20 @@ npm run build:linux
 # Package for Windows (.exe installer via NSIS)
 npm run build:win
 ```
-Outputs are generated in the `dist/` directory.
+Outputs are generated in the `release/` directory.
+
+### 5. Publish a GitHub Release
+
+Set the version in `package.json` and `package-lock.json` with
+`npm version <version> --no-git-tag-version`. Commit and push, then push the
+matching tag (for example, `v1.0.0`). The **Release** workflow builds the
+Windows installer, Linux AppImage, and Debian package and publishes them to
+[GitHub Releases](https://github.com/PraneethReddy-github/Morphix/releases).
+Run the workflow manually to build test installers as Actions artifacts.
+
+Installed builds check GitHub for updates at launch. Choose **Download update**
+when prompted and quit Morphix to install it. Debian may ask for administrator
+authentication. File conversions run locally.
 
 ---
 
